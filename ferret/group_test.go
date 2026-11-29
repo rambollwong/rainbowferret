@@ -1,8 +1,10 @@
 package ferret
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -155,4 +157,92 @@ func TestSubGroupMiddleware(t *testing.T) {
 	if marker != "AB" {
 		t.Fatalf("expected middleware applied, marker=%q", marker)
 	}
+}
+
+// TestMethodNotAllowedDifferentWildcardNames verifies that routes sharing the
+// same path structure but using different wildcard names do not make the
+// 405-detection tree panic, and that both methods are reported in Allow.
+//
+// TestMethodNotAllowedDifferentWildcardNames 验证：路径结构相同但通配符名不同的
+// 路由不会让 405 检测 tree panic，且 Allow 会合并两个方法。
+func TestMethodNotAllowedDifferentWildcardNames(t *testing.T) {
+	sm := http.NewServeMux()
+	g := NewRootGroup(sm)
+	g.Get("/u/{id}", func(w http.ResponseWriter, r *http.Request) {})
+	g.Post("/u/{name}", func(w http.ResponseWriter, r *http.Request) {})
+
+	h := g.Handler()
+
+	r := httptest.NewRequest("PUT", "/u/42", nil)
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+
+	if w.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("expected 405, got %d", w.Code)
+	}
+	if allow := w.Header().Get("Allow"); allow != "GET, POST" {
+		t.Fatalf("expected Allow %q, got %q", "GET, POST", allow)
+	}
+}
+
+// TestMethodNotAllowedMixedShapes verifies 405 detection keeps working when
+// different methods register different path shapes.
+//
+// TestMethodNotAllowedMixedShapes 验证：不同方法注册不同路径结构时，
+// 405 检测仍按各自的结构工作。
+func TestMethodNotAllowedMixedShapes(t *testing.T) {
+	sm := http.NewServeMux()
+	g := NewRootGroup(sm)
+	g.Get("/u/{id}", func(w http.ResponseWriter, r *http.Request) {})
+	g.Post("/u/{name}/posts", func(w http.ResponseWriter, r *http.Request) {})
+
+	h := g.Handler()
+
+	tests := []struct {
+		path      string
+		wantAllow string
+	}{
+		{"/u/42", "GET"},
+		{"/u/42/posts", "POST"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.path, func(t *testing.T) {
+			r := httptest.NewRequest("PUT", tc.path, nil)
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, r)
+
+			if w.Code != http.StatusMethodNotAllowed {
+				t.Fatalf("expected 405, got %d", w.Code)
+			}
+			if allow := w.Header().Get("Allow"); allow != tc.wantAllow {
+				t.Fatalf("expected Allow %q, got %q", tc.wantAllow, allow)
+			}
+		})
+	}
+}
+
+// TestMethodNotAllowedSameMethodDifferentWildcardNames verifies that two
+// routes with the same method and path structure still panic, and that the
+// panic comes from the original-pattern registration (not the canonicalized
+// 405 tree).
+//
+// TestMethodNotAllowedSameMethodDifferentWildcardNames 验证：同方法、同路径结构
+// 的重复路由仍然 panic，且 panic 来自原始模式注册（而非规范化后的 405 tree）。
+func TestMethodNotAllowedSameMethodDifferentWildcardNames(t *testing.T) {
+	sm := http.NewServeMux()
+	g := NewRootGroup(sm)
+
+	defer func() {
+		rec := recover()
+		if rec == nil {
+			t.Fatal("expected a duplicate-route panic from ServeMux")
+		}
+		msg := fmt.Sprint(rec)
+		if !strings.Contains(msg, "/u/{id}") || !strings.Contains(msg, "/u/{name}") {
+			t.Fatalf("panic should come from the original pattern registration, got: %v", rec)
+		}
+	}()
+
+	g.Get("/u/{id}", func(w http.ResponseWriter, r *http.Request) {})
+	g.Get("/u/{name}", func(w http.ResponseWriter, r *http.Request) {})
 }

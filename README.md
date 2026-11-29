@@ -28,7 +28,9 @@ http.Handler`. Use `Chain` to compose multiple middleware or attach them
 - **404 vs 405 distinction** — the framework tracks registered paths separately
   from method mappings. A request to a known path with an unrecognised method
   receives a `405 Method Not Allowed` with a populated `Allow` header; a truly
-  unknown path gets `404 Not Found`.
+  unknown path gets `404 Not Found`. Routes that share the same path structure
+  may use different wildcard names across methods (e.g. `GET /u/{id}` and
+  `POST /u/{name}`).
 - **Param binding** — `Bind` automatically unmarshals JSON, XML, and form
   data into Go structs (similar to Gin's `ShouldBind`), while `PathParam` /
   `QueryParam` helpers provide easy access to URL parameters.

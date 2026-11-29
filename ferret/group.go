@@ -250,10 +250,14 @@ func (g *Group) MethodNotAllowed(handler http.HandlerFunc) {
 }
 
 // handle registers a method+path handler on the group. It records the route
-// for 405 detection and Allow-header generation.
+// for 405 detection and Allow-header generation. Routes are keyed by their
+// canonical path structure, so routes that differ only in wildcard names
+// (e.g. /u/{id} and /u/{name}) contribute to the same 405 entry.
 //
 // handle 在分组上注册一个 method+path 处理器，
-// 同时记录路由信息用于 405 检测和 Allow 头生成。
+// 同时记录路由信息用于 405 检测和 Allow 头生成。路由按规范化的路径结构
+// 记录，因此仅通配符名不同的路由（如 /u/{id} 与 /u/{name}）会合并到同一个
+// 405 条目。
 func (g *Group) handle(method, pattern string, handler http.HandlerFunc, mws ...Middleware) {
 	if !strings.HasPrefix(pattern, "/") {
 		pattern = "/" + pattern
@@ -268,14 +272,20 @@ func (g *Group) handle(method, pattern string, handler http.HandlerFunc, mws ...
 	middlewareChain := Chain(append(g.middlewares, mws...)...)
 	g.sm.Handle(fullPattern, middlewareChain(handler))
 
-	// Register on the path-only tree for 405 detection (once per path).
+	// Register on the path-only tree for 405 detection (once per path
+	// structure). Wildcard names are canonicalized so routes that differ only
+	// in wildcard names (e.g. /u/{id} and /u/{name}) share one entry instead
+	// of conflicting on the tree.
 	//
-	// 在纯路径 tree 上注册（每个路径仅一次），用于 405 检测。
-	if _, exists := g.routes[fullPath]; !exists {
-		g.routes[fullPath] = make(map[string]struct{})
-		g.tree.Handle(fullPath, sentinel)
+	// 在纯路径 tree 上注册（每个路径结构仅一次），用于 405 检测。
+	// 通配符名会被规范化，因此仅通配符名不同的路由（如 /u/{id} 与
+	// /u/{name}）共用一个条目，不会在 tree 上冲突。
+	routeKey := canonicalPattern(fullPath)
+	if _, exists := g.routes[routeKey]; !exists {
+		g.routes[routeKey] = make(map[string]struct{})
+		g.tree.Handle(routeKey, sentinel)
 	}
-	g.routes[fullPath][method] = struct{}{}
+	g.routes[routeKey][method] = struct{}{}
 }
 
 // writeMethodNotAllowed writes a 405 Method Not Allowed response with an Allow
