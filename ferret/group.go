@@ -17,10 +17,12 @@ var _ Router = (*Group)(nil)
 
 // Group is an HTTP routing group that wraps http.ServeMux with middleware
 // chaining, sub-grouping, and automatic 404/405 distinction. It implements
-// the Router interface.
+// the Router interface. Route registration, Use, NotFound and MethodNotAllowed
+// are safe to call concurrently with request serving.
 //
 // Group 是一个 HTTP 路由分组，基于 http.ServeMux 封装了中间件链、子分组、
-// 以及自动的 404/405 区分功能。它实现了 Router 接口。
+// 以及自动的 404/405 区分功能。它实现了 Router 接口。路由注册、Use、
+// NotFound 与 MethodNotAllowed 可以安全地与请求处理并发调用。
 type Group struct {
 	sm          *http.ServeMux
 	tree        *http.ServeMux                 // path-only mux for 405 detection
@@ -31,7 +33,7 @@ type Group struct {
 	notFoundFn         http.HandlerFunc
 	methodNotAllowedFn http.HandlerFunc
 
-	mu sync.Mutex
+	mu sync.RWMutex
 }
 
 // sentinel is a no-op handler registered on tree for path matching.
@@ -75,16 +77,16 @@ func (g *Group) Handler() http.Handler {
 		//
 		// 主 mux 未匹配——检查该路径本身是否已注册。
 		if _, treePattern := g.tree.Handler(r); treePattern != "" {
-			if g.methodNotAllowedFn != nil {
-				g.methodNotAllowedFn.ServeHTTP(w, r)
+			if h := g.methodNotAllowedHandler(); h != nil {
+				h.ServeHTTP(w, r)
 				return
 			}
 			g.writeMethodNotAllowed(w, treePattern)
 			return
 		}
 
-		if g.notFoundFn != nil {
-			g.notFoundFn.ServeHTTP(w, r)
+		if h := g.notFoundHandler(); h != nil {
+			h.ServeHTTP(w, r)
 			return
 		}
 		http.NotFound(w, r)
@@ -294,14 +296,39 @@ func (g *Group) handle(method, pattern string, handler http.HandlerFunc, mws ...
 // writeMethodNotAllowed 写入 405 Method Not Allowed 响应，
 // 并在 Allow 头中列出该路径模式已注册的所有方法。
 func (g *Group) writeMethodNotAllowed(w http.ResponseWriter, pattern string) {
+	g.mu.RLock()
 	methods := g.routes[pattern]
 	allowed := make([]string, 0, len(methods))
 	for m := range methods {
 		allowed = append(allowed, m)
 	}
+	g.mu.RUnlock()
+
 	sort.Strings(allowed)
 	w.Header().Set("Allow", strings.Join(allowed, ", "))
 	w.WriteHeader(http.StatusMethodNotAllowed)
+}
+
+// methodNotAllowedHandler returns the custom 405 handler, or nil when unset.
+// It takes the read lock because MethodNotAllowed may run concurrently.
+//
+// methodNotAllowedHandler 返回自定义 405 处理器，未设置时返回 nil。
+// MethodNotAllowed 可能并发调用，因此这里获取读锁。
+func (g *Group) methodNotAllowedHandler() http.HandlerFunc {
+	g.mu.RLock()
+	defer g.mu.RUnlock()
+	return g.methodNotAllowedFn
+}
+
+// notFoundHandler returns the custom 404 handler, or nil when unset. It takes
+// the read lock because NotFound may run concurrently.
+//
+// notFoundHandler 返回自定义 404 处理器，未设置时返回 nil。
+// NotFound 可能并发调用，因此这里获取读锁。
+func (g *Group) notFoundHandler() http.HandlerFunc {
+	g.mu.RLock()
+	defer g.mu.RUnlock()
+	return g.notFoundFn
 }
 
 // Static serves static files from a local directory. The pattern is

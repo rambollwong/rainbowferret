@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -245,4 +246,46 @@ func TestMethodNotAllowedSameMethodDifferentWildcardNames(t *testing.T) {
 
 	g.Get("/u/{id}", func(w http.ResponseWriter, r *http.Request) {})
 	g.Get("/u/{name}", func(w http.ResponseWriter, r *http.Request) {})
+}
+
+// TestConcurrentRegistrationAndDispatch verifies that registering routes,
+// setting 404/405 handlers, and serving requests can run concurrently. The
+// route table, the 404 handler and the 405 handler are all read on the
+// request path, so the test is meaningful under -race.
+//
+// TestConcurrentRegistrationAndDispatch 验证：注册路由、设置 404/405 处理器
+// 与服务请求可以并发执行。路由表与 404/405 处理器都在请求路径上被读取，
+// 因此该测试在 -race 下有意义。
+func TestConcurrentRegistrationAndDispatch(t *testing.T) {
+	sm := http.NewServeMux()
+	g := NewRootGroup(sm)
+	g.Get("/r0", func(w http.ResponseWriter, r *http.Request) {})
+
+	h := g.Handler()
+
+	var wg sync.WaitGroup
+	wg.Add(2)
+
+	go func() {
+		defer wg.Done()
+		for i := 1; i <= 100; i++ {
+			g.Get(fmt.Sprintf("/r%d", i), func(w http.ResponseWriter, r *http.Request) {})
+		}
+		g.NotFound(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusNotFound)
+		})
+		g.MethodNotAllowed(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+		})
+	}()
+
+	go func() {
+		defer wg.Done()
+		for i := 0; i < 500; i++ {
+			h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("POST", "/r0", nil))
+			h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/missing", nil))
+		}
+	}()
+
+	wg.Wait()
 }
