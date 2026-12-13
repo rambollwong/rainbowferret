@@ -130,15 +130,18 @@ func (g *Group) Use(middleware ...Middleware) {
 
 // Handle registers an http.Handler for the given pattern. The pattern may
 // include an optional HTTP method prefix (e.g. "GET /foo"). Route-specific
-// middleware runs after the global chain.
+// middleware runs after the global chain. Patterns with a method prefix
+// participate in 405 detection; patterns without one match every method.
 //
 // Handle 为指定模式注册一个 http.Handler。模式可包含可选的 HTTP 方法前缀
-// （如 "GET /foo"）。特定路由的中间件在全局链之后执行。
+// （如 "GET /foo"）。特定路由的中间件在全局链之后执行。带方法前缀的模式
+// 参与 405 检测；不带方法前缀的模式匹配所有方法。
 func (g *Group) Handle(pattern string, h http.Handler, middleware ...Middleware) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	middlewareChain := Chain(append(g.middlewares, middleware...)...)
 	g.sm.Handle(pattern, middlewareChain(h))
+	g.recordPattern(pattern)
 }
 
 // HandleFunc is the http.HandlerFunc variant of Handle.
@@ -149,6 +152,43 @@ func (g *Group) HandleFunc(pattern string, h http.HandlerFunc, middleware ...Mid
 	defer g.mu.Unlock()
 	middlewareChain := Chain(append(g.middlewares, middleware...)...)
 	g.sm.Handle(pattern, middlewareChain(h))
+	g.recordPattern(pattern)
+}
+
+// recordPattern records a method-qualified ServeMux pattern for 405 detection.
+// Patterns without a method prefix match every method and are ignored.
+//
+// recordPattern 记录带方法前缀的 ServeMux 模式，用于 405 检测。
+// 不带方法前缀的模式匹配所有方法，因此被忽略。
+func (g *Group) recordPattern(pattern string) {
+	method, path, ok := splitMethodPattern(pattern)
+	if !ok {
+		return
+	}
+	routeKey := canonicalPattern(path)
+	if _, exists := g.routes[routeKey]; !exists {
+		g.routes[routeKey] = make(map[string]struct{})
+		g.tree.Handle(routeKey, sentinel)
+	}
+	g.routes[routeKey][method] = struct{}{}
+}
+
+// splitMethodPattern splits a ServeMux pattern into method and path. It
+// reports false for patterns without a method prefix or for host patterns.
+//
+// splitMethodPattern 把 ServeMux 模式拆分为方法和路径。没有方法前缀或属于
+// host 模式时返回 false。
+func splitMethodPattern(pattern string) (method, path string, ok bool) {
+	method, path, found := strings.Cut(pattern, " ")
+	if !found {
+		return "", "", false
+	}
+	method = strings.TrimSpace(method)
+	path = strings.TrimSpace(path)
+	if method == "" || strings.Contains(method, "/") || !strings.HasPrefix(path, "/") {
+		return "", "", false
+	}
+	return method, path, true
 }
 
 // Method registers an http.Handler for the given HTTP method and path pattern.

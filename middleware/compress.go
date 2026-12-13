@@ -7,6 +7,7 @@ import (
 	"compress/zlib"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 )
@@ -61,24 +62,46 @@ func Compress(level ...int) func(next http.Handler) http.Handler {
 
 // --- encoding negotiation ---------------------------------------------------
 
-// negotiateEncoding picks the first supported encoding that appears in the
-// Accept-Encoding header. Returns "" when nothing matches.
+// negotiateEncoding picks the supported encoding with the highest q-value in
+// the Accept-Encoding header. Encodings with q=0 are rejected; identity is the
+// implicit no-compression default and is never selected. Returns "" when no
+// supported encoding is acceptable.
 //
-// negotiateEncoding 选择 Accept-Encoding 中第一个出现的受支持编码。
-// 无匹配时返回 ""。
+// negotiateEncoding 选择 Accept-Encoding 中 q 值最高且受支持的编码。q=0 的编码
+// 被拒绝；identity 是隐式的不压缩默认值，不会被选中。没有可接受的受支持编码
+// 时返回 ""。
 func negotiateEncoding(ae string) string {
-	for _, token := range strings.FieldsFunc(ae, func(r rune) bool { return r == ',' || r == ';' }) {
-		t := strings.TrimSpace(token)
-		switch strings.ToLower(t) {
-		case "gzip":
-			return "gzip"
-		case "deflate":
-			return "deflate"
-		case "identity":
-			return ""
+	best := ""
+	bestQ := 0.0
+
+	for _, part := range strings.Split(ae, ",") {
+		fields := strings.Split(part, ";")
+		enc := strings.ToLower(strings.TrimSpace(fields[0]))
+		q := 1.0
+		for _, param := range fields[1:] {
+			param = strings.TrimSpace(param)
+			if len(param) < 2 || !strings.EqualFold(param[:2], "q=") {
+				continue
+			}
+			v, err := strconv.ParseFloat(strings.TrimSpace(param[2:]), 64)
+			if err != nil {
+				v = 0
+			}
+			q = v
+		}
+
+		if q <= 0 {
+			continue
+		}
+		switch enc {
+		case "gzip", "deflate":
+			if q > bestQ {
+				best = enc
+				bestQ = q
+			}
 		}
 	}
-	return ""
+	return best
 }
 
 // --- response writer wrapper ------------------------------------------------
@@ -89,10 +112,26 @@ type compressResponseWriter struct {
 	level    int
 	writer   io.WriteCloser
 	buf      *bufio.Writer
+	skip     bool
 	once     sync.Once
 }
 
 func (cw *compressResponseWriter) WriteHeader(code int) {
+	// 204/304 carry no body; do not advertise an encoding.
+	//
+	// 204/304 没有响应体，不应声明内容编码。
+	if code == http.StatusNoContent || code == http.StatusNotModified {
+		cw.skip = true
+		cw.ResponseWriter.WriteHeader(code)
+		return
+	}
+	// Informational responses are forwarded without starting compression.
+	//
+	// 信息性响应直接透传，不启动压缩。
+	if code >= 100 && code < 200 {
+		cw.ResponseWriter.WriteHeader(code)
+		return
+	}
 	cw.prepareHeaders()
 	cw.ResponseWriter.WriteHeader(code)
 }
@@ -101,6 +140,7 @@ func (cw *compressResponseWriter) prepareHeaders() {
 	cw.once.Do(func() {
 		cw.ResponseWriter.Header().Del("Content-Length")
 		cw.ResponseWriter.Header().Set("Content-Encoding", cw.encoding)
+		cw.ResponseWriter.Header().Add("Vary", "Accept-Encoding")
 	})
 }
 
@@ -115,6 +155,9 @@ func (cw *compressResponseWriter) initWriter() {
 }
 
 func (cw *compressResponseWriter) Write(b []byte) (int, error) {
+	if cw.skip {
+		return cw.ResponseWriter.Write(b)
+	}
 	cw.prepareHeaders()
 	if cw.buf == nil {
 		cw.initWriter()
@@ -123,6 +166,12 @@ func (cw *compressResponseWriter) Write(b []byte) (int, error) {
 }
 
 func (cw *compressResponseWriter) Flush() {
+	if cw.skip {
+		if f, ok := cw.ResponseWriter.(http.Flusher); ok {
+			f.Flush()
+		}
+		return
+	}
 	if cw.buf == nil {
 		return
 	}
@@ -136,7 +185,7 @@ func (cw *compressResponseWriter) Flush() {
 }
 
 func (cw *compressResponseWriter) Close() error {
-	if cw.buf == nil {
+	if cw.skip || cw.buf == nil {
 		return nil
 	}
 	if err := cw.buf.Flush(); err != nil {

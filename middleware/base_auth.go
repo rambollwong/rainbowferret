@@ -49,9 +49,6 @@ func BaseAuth(cfg BaseAuthConfig) func(next http.Handler) http.Handler {
 		schemes = []string{"Bearer"}
 	}
 	apiKeyHeader := cfg.APIKeyHeader
-	if apiKeyHeader == "" {
-		apiKeyHeader = "X-API-Key"
-	}
 	challenge := schemes[0]
 
 	return func(next http.Handler) http.Handler {

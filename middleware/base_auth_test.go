@@ -81,6 +81,7 @@ func TestBaseAuthMultipleSchemes(t *testing.T) {
 
 func TestBaseAuthAPIKey(t *testing.T) {
 	mw := BaseAuth(BaseAuthConfig{
+		APIKeyHeader: "X-API-Key",
 		AuthFunc: func(scheme, key string) bool {
 			return scheme == "X-API-Key" && key == "secret-key"
 		},
@@ -125,5 +126,28 @@ func TestBaseAuthCustomAPIKeyHeader(t *testing.T) {
 	h.ServeHTTP(w, r)
 	if w.Code != 200 {
 		t.Fatalf("expected 200, got %d", w.Code)
+	}
+}
+
+// TestBaseAuthEmptyAPIKeyHeaderDisablesFallback verifies that an empty
+// APIKeyHeader disables the API key fallback, as documented.
+//
+// TestBaseAuthEmptyAPIKeyHeaderDisablesFallback 验证：空的 APIKeyHeader 会按
+// 文档所述禁用 API key 回退。
+func TestBaseAuthEmptyAPIKeyHeaderDisablesFallback(t *testing.T) {
+	mw := BaseAuth(BaseAuthConfig{
+		AuthFunc: func(scheme, key string) bool { return true },
+	})
+	h := mw(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(200)
+	}))
+
+	r := httptest.NewRequest("GET", "/", nil)
+	r.Header.Set("X-API-Key", "secret-key")
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+
+	if w.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 with API key fallback disabled, got %d", w.Code)
 	}
 }

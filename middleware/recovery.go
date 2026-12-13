@@ -19,6 +19,14 @@ func Recoverer(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		defer func() {
 			if rec := recover(); rec != nil {
+				// http.ErrAbortHandler is the standard way to abort a
+				// response; it must propagate instead of becoming a 500.
+				//
+				// http.ErrAbortHandler 是中止响应的标准方式；必须继续传播，
+				// 而不是转换成 500。
+				if rec == http.ErrAbortHandler {
+					panic(rec)
+				}
 				if httpErr, ok := rec.(*types.HTTPError); ok {
 					util.WriteJSON(w, httpErr.Code, httpErr)
 				} else {

@@ -83,3 +83,35 @@ func TestWriteStream(t *testing.T) {
 		t.Fatalf("wrong content-type: %q", ct)
 	}
 }
+
+// TestWriteJSONEncodeError verifies that an encoding failure produces a 500
+// response instead of a truncated success response.
+//
+// TestWriteJSONEncodeError 验证：编码失败会返回 500，而不是被截断的成功响应。
+func TestWriteJSONEncodeError(t *testing.T) {
+	w := httptest.NewRecorder()
+	WriteJSON(w, http.StatusOK, make(chan int))
+
+	if w.Code != http.StatusInternalServerError {
+		t.Fatalf("expected 500, got %d", w.Code)
+	}
+	if !strings.Contains(w.Body.String(), "internal server error") {
+		t.Fatalf("unexpected body: %q", w.Body.String())
+	}
+}
+
+// TestWriteXMLEncodeError verifies that an encoding failure produces a 500
+// response instead of a truncated success response.
+//
+// TestWriteXMLEncodeError 验证：编码失败会返回 500，而不是被截断的成功响应。
+func TestWriteXMLEncodeError(t *testing.T) {
+	w := httptest.NewRecorder()
+	WriteXML(w, http.StatusOK, make(chan int))
+
+	if w.Code != http.StatusInternalServerError {
+		t.Fatalf("expected 500, got %d", w.Code)
+	}
+	if !strings.Contains(w.Body.String(), "internal server error") {
+		t.Fatalf("unexpected body: %q", w.Body.String())
+	}
+}

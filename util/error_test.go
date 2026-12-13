@@ -2,6 +2,9 @@ package util
 
 import (
 	"context"
+	"errors"
+	"io"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -26,4 +29,12 @@ func TestErrorHandlerFromMissing(t *testing.T) {
 	if h := ErrorHandlerFrom(context.Background()); h != nil {
 		t.Fatal("expected nil handler")
 	}
+}
+
+func TestDefaultErrorHandler(t *testing.T) {
+	old := log.Writer()
+	log.SetOutput(io.Discard)
+	defer log.SetOutput(old)
+
+	DefaultErrorHandler(context.Background(), httptest.NewRequest("GET", "/x", nil), errors.New("boom"))
 }

@@ -100,7 +100,7 @@ func RequestIDWithConfig(cfg RequestIDConfig) func(next http.Handler) http.Handl
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			id := r.Header.Get(headerName)
-			if id == "" {
+			if !validRequestID(id) {
 				id = gen()
 			}
 
@@ -112,6 +112,24 @@ func RequestIDWithConfig(cfg RequestIDConfig) func(next http.Handler) http.Handl
 }
 
 // --- internal ----------------------------------------------------------------
+
+// validRequestID reports whether id is safe to reuse as a request ID: 1-128
+// visible ASCII characters (no spaces or control characters), which prevents
+// log injection and unbounded header values.
+//
+// validRequestID 判断 id 是否可以安全复用为请求 ID：1-128 个可见 ASCII 字符
+// （不含空格和控制字符），避免日志注入与无界请求头。
+func validRequestID(id string) bool {
+	if id == "" || len(id) > 128 {
+		return false
+	}
+	for i := 0; i < len(id); i++ {
+		if id[i] < 0x21 || id[i] > 0x7E {
+			return false
+		}
+	}
+	return true
+}
 
 // newID returns a request ID with the given prefix. The random part is 16
 // bytes from crypto/rand encoded as 32 hex characters.

@@ -1,6 +1,7 @@
 package util
 
 import (
+	"bytes"
 	"encoding/json"
 	"encoding/xml"
 	"io"
@@ -8,13 +9,22 @@ import (
 	"net/http"
 )
 
-// WriteJSON writes a JSON-encoded response with the given status code.
+// WriteJSON writes a JSON-encoded response with the given status code. The
+// value is encoded before any header is written, so an encoding failure can
+// still produce a 500 response instead of a truncated success response.
 //
-// WriteJSON 以给定的状态码写入 JSON 编码的响应。
+// WriteJSON 以给定的状态码写入 JSON 编码的响应。编码在任何响应头写出之前
+// 完成，因此编码失败仍能返回 500，而不是一个被截断的成功响应。
 func WriteJSON(w http.ResponseWriter, code int, v any) {
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(v); err != nil {
+		log.Printf("write json error: %v", err)
+		http.Error(w, "internal server error", http.StatusInternalServerError)
+		return
+	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(code)
-	if err := json.NewEncoder(w).Encode(v); err != nil {
+	if _, err := w.Write(buf.Bytes()); err != nil {
 		log.Printf("write json error: %v", err)
 	}
 }
@@ -37,19 +47,27 @@ func WriteText(w http.ResponseWriter, code int, text string) {
 	}
 }
 
-// WriteXML writes an XML-encoded response with the given status code.
-// The XML declaration header is automatically prepended to the output.
+// WriteXML writes an XML-encoded response with the given status code. The
+// value is encoded before any header is written, so an encoding failure can
+// still produce a 500 response. The XML declaration header is automatically
+// prepended to the output.
 //
-// WriteXML 以给定的状态码写入 XML 编码的响应，
-// 输出中会自动添加 XML 声明头。
+// WriteXML 以给定的状态码写入 XML 编码的响应。编码在任何响应头写出之前完成，
+// 因此编码失败仍能返回 500。输出中会自动添加 XML 声明头。
 func WriteXML(w http.ResponseWriter, code int, v any) {
+	var buf bytes.Buffer
+	if err := xml.NewEncoder(&buf).Encode(v); err != nil {
+		log.Printf("write xml error: %v", err)
+		http.Error(w, "internal server error", http.StatusInternalServerError)
+		return
+	}
 	w.Header().Set("Content-Type", "application/xml; charset=utf-8")
 	w.WriteHeader(code)
 	if _, err := io.WriteString(w, xml.Header); err != nil {
 		log.Printf("write xml header error: %v", err)
 		return
 	}
-	if err := xml.NewEncoder(w).Encode(v); err != nil {
+	if _, err := w.Write(buf.Bytes()); err != nil {
 		log.Printf("write xml error: %v", err)
 	}
 }

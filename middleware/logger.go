@@ -51,14 +51,35 @@ func Logger() func(next http.Handler) http.Handler {
 	return LoggerWithConfig(LoggerConfig{})
 }
 
+// LogEntry is the structured access-log record passed to LoggerConfig.OnLog.
+//
+// LogEntry 是传给 LoggerConfig.OnLog 的结构化访问日志记录。
+type LogEntry struct {
+	Method    string
+	Path      string
+	Status    int
+	Duration  time.Duration
+	Bytes     int
+	RequestID string
+	ClientIP  string
+}
+
 // LoggerConfig holds the configuration for the Logger middleware.
 //
 // LoggerConfig 存储 Logger 中间件的配置。
 type LoggerConfig struct {
 	// Logf is the function used to emit log lines. When nil, log.Printf is used.
+	// It is ignored when OnLog is set.
 	//
 	// Logf 是用于输出日志行的函数。为 nil 时使用 log.Printf。
+	// 设置 OnLog 时忽略 Logf。
 	Logf func(format string, args ...any)
+
+	// OnLog receives a structured entry for every request. When set, it takes
+	// precedence over Logf.
+	//
+	// OnLog 为每个请求接收结构化记录。设置后优先于 Logf。
+	OnLog func(LogEntry)
 }
 
 // LoggerWithConfig returns a Logger middleware configured with cfg.
@@ -69,18 +90,33 @@ func LoggerWithConfig(cfg LoggerConfig) func(next http.Handler) http.Handler {
 	if logf == nil {
 		logf = log.Printf
 	}
+	onLog := cfg.OnLog
 
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			start := time.Now()
 			rw := &responseWriter{ResponseWriter: w}
 			next.ServeHTTP(rw, r)
+
+			entry := LogEntry{
+				Method:    r.Method,
+				Path:      r.URL.RequestURI(),
+				Status:    rw.status,
+				Duration:  time.Since(start).Truncate(time.Microsecond),
+				Bytes:     rw.size,
+				RequestID: GetRequestID(r.Context()),
+				ClientIP:  GetClientIP(r.Context()),
+			}
+			if onLog != nil {
+				onLog(entry)
+				return
+			}
 			logf("%s %s %d %v %dB",
-				r.Method,
-				r.URL.RequestURI(),
-				rw.status,
-				time.Since(start).Truncate(time.Microsecond),
-				rw.size,
+				entry.Method,
+				entry.Path,
+				entry.Status,
+				entry.Duration,
+				entry.Bytes,
 			)
 		})
 	}

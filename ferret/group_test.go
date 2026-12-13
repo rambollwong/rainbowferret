@@ -289,3 +289,64 @@ func TestConcurrentRegistrationAndDispatch(t *testing.T) {
 
 	wg.Wait()
 }
+
+// TestMethodNotAllowedHandle verifies that a method-qualified pattern
+// registered through Handle participates in 405 detection.
+//
+// TestMethodNotAllowedHandle 验证：通过 Handle 注册的带方法前缀模式参与
+// 405 检测。
+func TestMethodNotAllowedHandle(t *testing.T) {
+	sm := http.NewServeMux()
+	g := NewRootGroup(sm)
+	g.Handle("GET /h", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+
+	w := httptest.NewRecorder()
+	g.Handler().ServeHTTP(w, httptest.NewRequest("POST", "/h", nil))
+
+	if w.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("expected 405, got %d", w.Code)
+	}
+	if allow := w.Header().Get("Allow"); allow != "GET" {
+		t.Fatalf("expected Allow GET, got %q", allow)
+	}
+}
+
+// TestHandleWithoutMethodMatchesAllMethods verifies that a pattern without a
+// method prefix is not treated as a 405 candidate.
+//
+// TestHandleWithoutMethodMatchesAllMethods 验证：不带方法前缀的模式不会被当作
+// 405 候选。
+func TestHandleWithoutMethodMatchesAllMethods(t *testing.T) {
+	sm := http.NewServeMux()
+	g := NewRootGroup(sm)
+	g.Handle("/all", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+
+	w := httptest.NewRecorder()
+	g.Handler().ServeHTTP(w, httptest.NewRequest("POST", "/all", nil))
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d", w.Code)
+	}
+}
+
+// TestHandleKeepsGroupPrefixSemantics documents that Handle does not apply the
+// group prefix; only the 405 bookkeeping changed.
+//
+// TestHandleKeepsGroupPrefixSemantics 说明 Handle 不应用分组前缀；本次只改变
+// 405 记录逻辑。
+func TestHandleKeepsGroupPrefixSemantics(t *testing.T) {
+	sm := http.NewServeMux()
+	root := NewRootGroup(sm)
+	api := root.Group("/api")
+	api.Handle("GET /h", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+
+	w := httptest.NewRecorder()
+	root.Handler().ServeHTTP(w, httptest.NewRequest("GET", "/h", nil))
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200 at /h, got %d", w.Code)
+	}
+}

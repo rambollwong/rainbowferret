@@ -24,7 +24,8 @@ RainbowFerret 是一个轻量级的 Go HTTP 框架，直接构建在 Go 1.22+ �
 - **404 与 405 区分** — 框架分别记录已注册的路径和方法映射。对已知路径使用未注册
   方法发起的请求返回 `405 Method Not Allowed`（含 `Allow` 头）；真正未知的路径
   返回 `404 Not Found`。同一路径结构在不同方法下可以使用不同的通配符名
-  （如 `GET /u/{id}` 与 `POST /u/{name}`）。
+  （如 `GET /u/{id}` 与 `POST /u/{name}`）。通过 `Handle`/`HandleFunc` 注册且
+  带方法前缀的模式也参与 405 检测。
 - **参数绑定** — `Bind` 根据 `Content-Type` 自动将 JSON、XML 和表单数据
   反序列化为 Go 结构体（类似 Gin 的 `ShouldBind`）；`PathParam` / `QueryParam`
   系列辅助函数便捷读取 URL 参数。
@@ -173,14 +174,14 @@ api.PostHandler("/users", CreateUserHandler{})
 | ------------------- | ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
 | **Recoverer**       | `middleware.Recoverer`                            | 从 panic 中恢复，记录堆栈，返回 `500`（若 panic 值为 `*types.HTTPError` 则使用其状态码）。                           |
 | **ErrorHandler**    | `middleware.ErrorHandler(h)`                      | 为 `util.HandleT` 注入内部错误上报器；客户端仍收到脱敏后的 `500` 响应。                                                |
-| **Logger**          | `middleware.Logger()`                             | 记录每个请求的日志：方法、路径、状态码、耗时、响应体大小。可通过 `LoggerWithConfig(cfg)` 配置。                      |
-| **RequestID**       | `middleware.RequestID()`                          | 为每个请求确保唯一 ID。从 `X-Request-ID` 头读取（支持分布式追踪透传），或生成带主机名前缀的 ID。使用 `crypto/rand`。 |
+| **Logger**          | `middleware.Logger()`                             | 记录每个请求的日志：方法、路径、状态码、耗时、响应体大小。可通过 `LoggerWithConfig(cfg)` 配置；`OnLog` 接收结构化 `LogEntry`。 |
+| **RequestID**       | `middleware.RequestID()`                          | 为每个请求确保唯一 ID。客户端传入的 ID 仅在 1-128 个可见 ASCII 字符时复用，否则生成带主机名前缀的新 ID。 |
 | **Timeout**         | `middleware.Timeout(d)`                           | 在独立 goroutine 中运行 handler 并缓冲响应；超时后丢弃未 Flush 的响应并返回 `504 Gateway Timeout`。超大或已流式写出的响应直接透传，不再被超时替换。 |
 | **ClientIP**        | `middleware.ClientIP()`                           | 从 `RemoteAddr` 解析客户端 IP，可开启 `TrustProxy` 支持代理头。                                                      |
 | **ContentType**     | `middleware.ContentType("application/json", ...)` | 拒绝 `Content-Type` 不在允许列表中的请求，返回 `415`。跳过无请求体的方法（GET、HEAD 等）。                           |
 | **ContentCharset**  | `middleware.ContentCharset("utf-8")`              | 拒绝 `Content-Type` 中 charset 参数不合规的请求。                                                                    |
 | **ContentEncoding** | `middleware.ContentEncoding("identity")`          | 拒绝 `Content-Encoding` 头不合规的请求。                                                                             |
-| **Compress**        | `middleware.Compress(level ...)`                  | 通过 `Accept-Encoding` 协商，使用 gzip 或 deflate 压缩响应体。                                                       |
+| **Compress**        | `middleware.Compress(level ...)`                  | 按 `Accept-Encoding` 的 q 值选择 gzip 或 deflate 压缩响应体；204/304 响应不压缩。                                   |
 
 所有中间件均遵循标准的 `func(http.Handler) http.Handler` 签名，可通过
 `ferret.Chain` 自由组合。
@@ -193,7 +194,8 @@ api.PostHandler("/users", CreateUserHandler{})
 | --------------------------------------------------- | -------------------------------------------------------------------------------- |
 | `HandleT(handlerFn)`                                | 将 `HandlerFunc[T, R]` 包装为标准 `http.HandlerFunc`。                           |
 | `IsNil(v)`                                          | 判断 `v` 是否为 nil，包括带类型 nil（指针、slice、map、chan、func、interface）。 |
-| `Bind(r, &v)`                                       | 根据 `Content-Type` 自动将请求体绑定到结构体（JSON、XML、表单）。                |
+| `Bind(r, &v)`                                       | 根据 `Content-Type` 自动将请求体绑定到结构体（JSON、XML、表单）。URL 参数优先于表单值；请求体默认限制 1 MiB，可用 `BindWithConfig` 调整。 |
+| `BindWithConfig(r, &v, cfg)`                        | 与 `Bind` 相同，可通过 `MaxBodyBytes` 调整请求体上限；超限返回 413。            |
 | `DecodeJSON / DecodeXML / DecodeForm`               | 为 JSON、XML 或表单数据解码请求体。                                              |
 | `WriteJSON / WriteXML / WriteText / WriteNoContent` | 写入常见格式的响应。                                                             |
 | `WriteStream(w, code, contentType, reader)`         | 流式输出响应（适用于文件下载或 SSE）。                                           |

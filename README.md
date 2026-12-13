@@ -31,7 +31,8 @@ http.Handler`. Use `Chain` to compose multiple middleware or attach them
   receives a `405 Method Not Allowed` with a populated `Allow` header; a truly
   unknown path gets `404 Not Found`. Routes that share the same path structure
   may use different wildcard names across methods (e.g. `GET /u/{id}` and
-  `POST /u/{name}`).
+  `POST /u/{name}`). Patterns registered through `Handle`/`HandleFunc` with a
+  method prefix also participate in 405 detection.
 - **Param binding** — `Bind` automatically unmarshals JSON, XML, and form
   data into Go structs (similar to Gin's `ShouldBind`), while `PathParam` /
   `QueryParam` helpers provide easy access to URL parameters.
@@ -187,14 +188,14 @@ api.PostHandler("/users", CreateUserHandler{})
 | ------------------- | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Recoverer**       | `middleware.Recoverer`                            | Recovers from panics, logs the stack trace, and responds with `500` (or the code carried by `*types.HTTPError`).                                                    |
 | **ErrorHandler**    | `middleware.ErrorHandler(h)`                      | Injects an internal-error reporter for `util.HandleT`; clients still receive the masked `500` response.                                                                |
-| **Logger**          | `middleware.Logger()`                             | Logs every request: method, path, status, duration, body size. Configurable via `LoggerWithConfig(cfg)`.                                                            |
-| **RequestID**       | `middleware.RequestID()`                          | Ensures a unique request ID on every request. Reads from `X-Request-ID` header (for trace propagation) or generates one with a hostname prefix. Uses `crypto/rand`. |
+| **Logger**          | `middleware.Logger()`                             | Logs every request: method, path, status, duration, body size. Configurable via `LoggerWithConfig(cfg)`; `OnLog` receives a structured `LogEntry`.                    |
+| **RequestID**       | `middleware.RequestID()`                          | Ensures a unique request ID on every request. Reuses a client-supplied ID only when it is 1-128 visible ASCII characters; otherwise generates one with a hostname prefix. |
 | **Timeout**         | `middleware.Timeout(d)`                           | Runs the handler in its own goroutine and buffers the response; sends `504 Gateway Timeout` when the deadline fires. Oversized or flushed responses stream through and can no longer be replaced. |
 | **ClientIP**        | `middleware.ClientIP()`                           | Resolves the client IP from `RemoteAddr`, with optional proxy-header support (`TrustProxy`).                                                                        |
 | **ContentType**     | `middleware.ContentType("application/json", ...)` | Rejects requests whose `Content-Type` is not in the allowed list with `415`. Skips body-less methods (GET, HEAD, …).                                                |
 | **ContentCharset**  | `middleware.ContentCharset("utf-8")`              | Rejects requests with an unsupported charset parameter in `Content-Type`.                                                                                           |
 | **ContentEncoding** | `middleware.ContentEncoding("identity")`          | Rejects requests with an unsupported `Content-Encoding` header.                                                                                                     |
-| **Compress**        | `middleware.Compress(level ...)`                  | Compresses response bodies with gzip or deflate, negotiated via `Accept-Encoding`.                                                                                  |
+| **Compress**        | `middleware.Compress(level ...)`                  | Compresses response bodies with gzip or deflate, choosing the highest q-value from `Accept-Encoding`. 204/304 responses are not compressed.                           |
 
 All middleware follow the standard `func(http.Handler) http.Handler` signature
 and can be combined freely with `ferret.Chain`.
@@ -207,7 +208,8 @@ and can be combined freely with `ferret.Chain`.
 | --------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
 | `HandleT(handlerFn)`                                | Wraps a `HandlerFunc[T, R]` into a standard `http.HandlerFunc`.                                 |
 | `IsNil(v)`                                          | Reports whether `v` is nil, including typed nils (pointer, slice, map, chan, func, interface).  |
-| `Bind(r, &v)`                                       | Auto-binds the request body to a struct based on `Content-Type` (JSON, XML, form).              |
+| `Bind(r, &v)`                                       | Auto-binds the request body to a struct based on `Content-Type` (JSON, XML, form). URL parameters take precedence over form values. The body is limited to 1 MiB; use `BindWithConfig` to change it. |
+| `BindWithConfig(r, &v, cfg)`                        | Same as `Bind` with a configurable `MaxBodyBytes`; oversized bodies return 413.                 |
 | `DecodeJSON / DecodeXML / DecodeForm`               | Decode the request body for JSON, XML, or form data.                                            |
 | `WriteJSON / WriteXML / WriteText / WriteNoContent` | Write common response formats.                                                                  |
 | `WriteStream(w, code, contentType, reader)`         | Stream arbitrary data to the response (useful for file downloads or SSE).                       |

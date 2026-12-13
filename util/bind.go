@@ -3,6 +3,7 @@ package util
 import (
 	"encoding/json"
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -45,18 +46,66 @@ type ParamDecoder interface {
 	DecodeParam(r *http.Request) error
 }
 
+// DefaultMaxBodyBytes is the default request body limit used by Bind.
+//
+// DefaultMaxBodyBytes 是 Bind 使用的默认请求体上限。
+const DefaultMaxBodyBytes int64 = 1 << 20
+
+// BindConfig configures BindWithConfig.
+//
+// BindConfig 配置 BindWithConfig。
+type BindConfig struct {
+	// MaxBodyBytes is the maximum request body size in bytes. Values <= 0
+	// fall back to DefaultMaxBodyBytes.
+	//
+	// MaxBodyBytes 是请求体的最大字节数。<= 0 时使用 DefaultMaxBodyBytes。
+	MaxBodyBytes int64
+}
+
 // Bind binds the request to v automatically according to the Content-Type header,
 // like Gin's ShouldBind. It supports application/json, application/xml, text/xml,
 // application/x-www-form-urlencoded and multipart/form-data; when Content-Type
 // is missing it falls back to form/query binding.
-// Unsupported media types return a 415 error.
+// Unsupported media types return a 415 error. The request body is limited to
+// DefaultMaxBodyBytes; use BindWithConfig to change the limit.
 //
 // Bind 类似 Gin 的 ShouldBind，根据 Content-Type 头自动将请求绑定到 v，
 // 支持 application/json、application/xml、text/xml、
 // application/x-www-form-urlencoded 和 multipart/form-data；
 // 缺少 Content-Type 时回退为表单/查询参数绑定；
-// 不支持的媒体类型返回 415 错误。
+// 不支持的媒体类型返回 415 错误。请求体默认限制为 DefaultMaxBodyBytes；
+// 可通过 BindWithConfig 调整。
 func Bind(r *http.Request, v any) error {
+	return BindWithConfig(r, v, BindConfig{})
+}
+
+// BindWithConfig binds the request to v according to Content-Type, applying
+// the request body limit from cfg. Bodies over the limit produce a 413
+// *types.HTTPError.
+//
+// BindWithConfig 根据 Content-Type 将请求绑定到 v，并应用 cfg 中的请求体上限。
+// 超过上限的请求体会返回 413 *types.HTTPError。
+func BindWithConfig(r *http.Request, v any, cfg BindConfig) error {
+	max := cfg.MaxBodyBytes
+	if max <= 0 {
+		max = DefaultMaxBodyBytes
+	}
+	if r.Body != nil {
+		r.Body = http.MaxBytesReader(nil, r.Body, max)
+	}
+
+	err := bind(r, v)
+	var maxErr *http.MaxBytesError
+	if errors.As(err, &maxErr) {
+		return types.NewHTTPError(http.StatusRequestEntityTooLarge, "request body too large")
+	}
+	return err
+}
+
+// bind implements Bind after the body limit has been applied.
+//
+// bind 在应用请求体上限后实现 Bind。
+func bind(r *http.Request, v any) error {
 	mediaType := mediaTypeOf(r)
 
 	switch {
@@ -312,6 +361,24 @@ func fillStructBoth(rv reflect.Value, values url.Values, r *http.Request, q url.
 			continue
 		}
 
+		// Param tag — URL parameters take precedence over form values.
+		//
+		// Param tag — URL 参数优先于表单值。
+		if !skipParam {
+			if name := ft.Tag.Get("param"); name != "" {
+				val := r.PathValue(name)
+				if val == "" {
+					val = q.Get(name)
+				}
+				if val != "" {
+					if err := setField(field, []string{val}); err != nil {
+						return fmt.Errorf("fill param field %q: %w", name, err)
+					}
+					continue
+				}
+			}
+		}
+
 		// Form tag — field name is used as fallback.
 		//
 		// Form tag — 字段名作为缺省值。
@@ -325,24 +392,6 @@ func fillStructBoth(rv reflect.Value, values url.Values, r *http.Request, q url.
 					return fmt.Errorf("fill form field %q: %w", name, err)
 				}
 				continue
-			}
-		}
-
-		// Param tag — path value takes precedence over query string.
-		//
-		// Param tag — 路径参数优先于查询字符串。
-		if !skipParam {
-			if name := ft.Tag.Get("param"); name != "" {
-				val := r.PathValue(name)
-				if val == "" {
-					val = q.Get(name)
-				}
-				if val == "" {
-					continue
-				}
-				if err := setField(field, []string{val}); err != nil {
-					return fmt.Errorf("fill param field %q: %w", name, err)
-				}
 			}
 		}
 	}

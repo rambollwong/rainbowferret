@@ -130,3 +130,61 @@ func TestPathParamBool(t *testing.T) {
 		t.Fatalf("expected true, got %v", v)
 	}
 }
+
+func TestParamDefaults(t *testing.T) {
+	r := httptest.NewRequest("GET", "/?qint=42&qfloat=1.5&qbool=true", nil)
+	r.SetPathValue("pint", "7")
+	r.SetPathValue("pfloat", "2.5")
+	r.SetPathValue("pbool", "false")
+
+	if got := QueryParamInt64Default(r, "qint", 0); got != 42 {
+		t.Fatalf("qint = %d", got)
+	}
+	if got := QueryParamInt64Default(r, "missing", 9); got != 9 {
+		t.Fatalf("missing qint = %d", got)
+	}
+	if got := QueryParamFloatDefault(r, "qfloat", 0); got != 1.5 {
+		t.Fatalf("qfloat = %v", got)
+	}
+	if got := QueryParamFloatDefault(r, "missing", 2.5); got != 2.5 {
+		t.Fatalf("missing qfloat = %v", got)
+	}
+	if got := QueryParamBoolDefault(r, "qbool", false); !got {
+		t.Fatalf("qbool = %v", got)
+	}
+	if got := QueryParamBoolDefault(r, "missing", true); !got {
+		t.Fatalf("missing qbool = %v", got)
+	}
+
+	if got := PathParamInt64Default(r, "pint", 0); got != 7 {
+		t.Fatalf("pint = %d", got)
+	}
+	if got := PathParamInt64Default(r, "missing", 9); got != 9 {
+		t.Fatalf("missing pint = %d", got)
+	}
+	if got := PathParamFloatDefault(r, "pfloat", 0); got != 2.5 {
+		t.Fatalf("pfloat = %v", got)
+	}
+	if got := PathParamFloatDefault(r, "missing", 2.5); got != 2.5 {
+		t.Fatalf("missing pfloat = %v", got)
+	}
+	if got := PathParamBoolDefault(r, "pbool", true); got {
+		t.Fatalf("pbool = %v", got)
+	}
+	if got := PathParamBoolDefault(r, "missing", true); !got {
+		t.Fatalf("missing pbool = %v", got)
+	}
+
+	if got := QueryParamIntDefault(r, "qint", 0); got != 42 {
+		t.Fatalf("qint int = %d", got)
+	}
+	if got := QueryParamIntDefault(r, "missing", 9); got != 9 {
+		t.Fatalf("missing qint int = %d", got)
+	}
+	if got := PathParamIntDefault(r, "pint", 0); got != 7 {
+		t.Fatalf("pint int = %d", got)
+	}
+	if got := PathParamIntDefault(r, "missing", 9); got != 9 {
+		t.Fatalf("missing pint int = %d", got)
+	}
+}
