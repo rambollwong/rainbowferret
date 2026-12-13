@@ -3,8 +3,8 @@
 A lightweight, idiomatic HTTP framework for Go, built directly on the enhanced
 [`net/http.ServeMux`](https://pkg.go.dev/net/http#ServeMux) introduced in Go 1.22+.
 It brings middleware chaining, sub-group nesting, automatic 404/405 distinction,
-generic handlers, and a set of production-ready built-in middleware — all
-without pulling in a third-party router.
+generic handlers, and a set of built-in middleware — all without pulling in a
+third-party router.
 
 [![CI](https://github.com/rambollwong/rainbowferret/actions/workflows/ci.yml/badge.svg)](https://github.com/rambollwong/rainbowferret/actions/workflows/ci.yml)
 [![Go Version](https://img.shields.io/badge/Go-1.22%2B-00ADD8?logo=go)](https://go.dev/)
@@ -43,10 +43,11 @@ http.Handler`. Use `Chain` to compose multiple middleware or attach them
 ## Installation
 
 ```bash
-go get github.com/rambollwong/rainbowferret@latest
+go get github.com/rambollwong/rainbowferret@main
 ```
 
-Requires **Go 1.22 or later**.
+The package layout below reflects the `main` branch; switch to `@latest` after
+the next tagged release. Requires **Go 1.22 or later**.
 
 ## Quick Start
 
@@ -129,12 +130,14 @@ handlers by HTTP verb (`Get`, `Post`, `Put`, `Delete`, …), attaching middlewar
 
 A `Group` wraps a `http.ServeMux` and manages:
 
-- **Middleware stack** — group-level middleware is prepended to every route
-  registered under that group.
+- **Middleware stack** — group-level middleware is prepended to routes
+  registered after the middleware is added; `Use` does not affect routes that
+  were already registered.
 - **Prefix** — child groups created via `Group("/v1")` automatically prepend
   `"/v1"` to all their routes.
-- **Shared mux & route tree** — all groups derived from the same root share one
-  underlying mux and a path-only tree used for accurate 405 detection.
+- **Shared mux, route tree and 404/405 handlers** — all groups derived from the
+  same root share one underlying mux, a path-only tree for 405 detection, and
+  the `NotFound`/`MethodNotAllowed` handlers.
 
 Create a root group with `ferret.NewRootGroup(sm, middleware...)`, then call
 `root.Group("/prefix", middleware...)` to create a child.
@@ -146,9 +149,10 @@ type Middleware func(next http.Handler) http.Handler
 ```
 
 Middleware is applied in FIFO order (first added = outermost, runs first on the
-way in and last on the way out). Use `ferret.Chain(ms...)` to compose multiple
-middleware into a single `Middleware` value. Middleware can be attached at three
-levels:
+way in and last on the way out). `Use` only affects routes registered after the
+call, and a sub-group snapshots its parent's middleware when it is created. Use
+`ferret.Chain(ms...)` to compose multiple middleware into a single
+`Middleware` value. Middleware can be attached at three levels:
 
 1. **Root group** — applies to every route in the application.
 2. **Sub-group** — applies to all routes under that prefix.
@@ -158,7 +162,7 @@ levels:
 ### Generic handlers
 
 The generic handler types use separate request (T) and response (R) type
-parameters and work on every Go version (1.18+):
+parameters and only need Go 1.18+; the framework itself requires Go 1.22+:
 
 ```go
 type Handler[T, R any] interface {
@@ -188,6 +192,7 @@ api.PostHandler("/users", CreateUserHandler{})
 | Middleware          | Signature                                         | Description                                                                                                                                                         |
 | ------------------- | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Recoverer**       | `middleware.Recoverer`                            | Recovers from panics, logs the stack trace, and responds with `500` (or the code carried by `*httperr.HTTPError`).                                                    |
+| **BaseAuth**        | `middleware.BaseAuth(cfg)`                        | Authenticates requests via `Authorization` schemes or an API key header. API key fallback is disabled unless `APIKeyHeader` is set.                                  |
 | **ErrorHandler**    | `middleware.ErrorHandler(h)`                      | Injects an internal-error reporter for `handler.HandleT`; clients still receive the masked `500` response.                                                                |
 | **Logger**          | `middleware.Logger()`                             | Logs every request: method, path, status, duration, body size. Configurable via `LoggerWithConfig(cfg)`; `OnLog` receives a structured `LogEntry`.                    |
 | **RequestID**       | `middleware.RequestID()`                          | Ensures a unique request ID on every request. Reuses a client-supplied ID only when it is 1-128 visible ASCII characters; otherwise generates one with a hostname prefix. |
@@ -201,25 +206,26 @@ api.PostHandler("/users", CreateUserHandler{})
 All middleware follow the standard `func(http.Handler) http.Handler` signature
 and can be combined freely with `ferret.Chain`.
 
-## Utility Packages
+## Support Packages
 
-### `util` — helpers for handlers
+| Package    | Function / Type | Description |
+| ---------- | --------------- | ----------- |
+| `binding`  | `Bind(r, &v)` | Auto-binds the request body based on `Content-Type` (JSON, XML, form). URL parameters take precedence over form values. The body is limited to 1 MiB; use `BindWithConfig` to change it. |
+| `binding`  | `BindWithConfig(r, &v, cfg)` | Same as `Bind` with a configurable `MaxBodyBytes`; oversized bodies return 413. |
+| `binding`  | `DecodeJSON / DecodeXML / DecodeForm` | Decode the request body for JSON, XML, or form data. |
+| `binding`  | `PathParam / QueryParam` | Read path wildcards and query parameters with typed variants (`Int`, `Float`, `Bool`, `Int64`). |
+| `binding`  | `Validator` | If the bound struct implements `Validate() error`, it is called automatically after binding. |
+| `binding`  | `FormDecoder / ParamDecoder` | Let a type take over form or URL-param binding (useful for generated types without struct tags). |
+| `render`   | `WriteJSON / WriteXML / WriteText / WriteNoContent` | Write common response formats. |
+| `render`   | `WriteStream(w, code, contentType, reader)` | Stream arbitrary data (file downloads or SSE). |
+| `handler`  | `HandleT(handlerFn)` | Wraps a `HandlerFunc[T, R]` into an `http.HandlerFunc`. |
+| `handler`  | `IsNil(v)` | Reports whether `v` is nil, including typed nils (pointer, slice, map, chan, func, interface). |
+| `handler`  | `WithErrorHandler / ErrorHandlerFrom / DefaultErrorHandler` | Inject and use the internal-error reporter for `HandleT`. |
+| `handler`  | `Handler[T, R]` / `HandlerFunc[T, R]` | Generic handler interface and function type with separate request/response types. |
+| `httperr`  | `HTTPError` | A standard error carrying an HTTP status code. |
+| `httperr`  | `BadRequest / NotFound / Internal / …` | Factory functions for common `HTTPError` status codes. |
 
-| Function                                            | Description                                                                                     |
-| --------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| `HandleT(handlerFn)`                                | Wraps a `HandlerFunc[T, R]` into a standard `http.HandlerFunc`.                                 |
-| `IsNil(v)`                                          | Reports whether `v` is nil, including typed nils (pointer, slice, map, chan, func, interface).  |
-| `Bind(r, &v)`                                       | Auto-binds the request body to a struct based on `Content-Type` (JSON, XML, form). URL parameters take precedence over form values. The body is limited to 1 MiB; use `BindWithConfig` to change it. |
-| `BindWithConfig(r, &v, cfg)`                        | Same as `Bind` with a configurable `MaxBodyBytes`; oversized bodies return 413.                 |
-| `DecodeJSON / DecodeXML / DecodeForm`               | Decode the request body for JSON, XML, or form data.                                            |
-| `WriteJSON / WriteXML / WriteText / WriteNoContent` | Write common response formats.                                                                  |
-| `WriteStream(w, code, contentType, reader)`         | Stream arbitrary data to the response (useful for file downloads or SSE).                       |
-| `PathParam(r, name)` / `QueryParam(r, name)`        | Read path wildcards and query parameters with typed variants (`Int`, `Float`, `Bool`, `Int64`). |
-| `Validator` interface                               | If the bound struct implements `Validate() error`, it is called automatically after binding.    |
-| `FormDecoder` interface                             | Delegates the form portion to `DecodeForm` and skips `form` tag filling.                        |
-| `ParamDecoder` interface                            | Delegates the URL-param portion to `DecodeParam` and skips `param` tag filling.                 |
-
-`FormDecoder` / `ParamDecoder` let generated types (e.g. protobuf's `.pb.go`) take part in binding without struct tags:
+`binding.FormDecoder` / `binding.ParamDecoder` let generated types (e.g. protobuf's `.pb.go`) take part in binding without struct tags:
 
 ```go
 func (u *User) DecodeForm(r *http.Request) error {
@@ -234,14 +240,6 @@ func (u *User) DecodeParam(r *http.Request) error {
 ```
 
 Detection is at the target-type level: implementing an interface fully takes over that portion (its tags are not filled). The other portion still uses tags unless its interface is implemented too.
-
-### `types` — shared types
-
-| Type                                   | Description                                                                           |
-| -------------------------------------- | ------------------------------------------------------------------------------------- |
-| `HTTPError`                            | A standard error carrying an HTTP status code.                                        |
-| `Handler[T, R]` / `HandlerFunc[T, R]`  | The generic handler interface and function type with separate request/response types. |
-| `BadRequest / NotFound / Internal / …` | Factory functions for common `HTTPError` status codes.                                |
 
 ## Examples
 
@@ -259,8 +257,8 @@ routes and standard `http.HandlerFunc` handlers.
 The **sub-group** example shows sub-group nesting with inherited
 middleware (Logger → Timeout → RequestID).
 
-The **middleware** example combines all built-in middleware into a single
-production-ready service.
+The **middleware** example combines several built-in middleware into a single
+service.
 
 The **rest-api** example demonstrates middleware (`Logger`, `RequestID`,
 `ContentType`), sub-groups (`/api/v1`), and generic `HandlerFunc` handlers that

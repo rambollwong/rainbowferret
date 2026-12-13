@@ -2,8 +2,8 @@
 
 RainbowFerret 是一个轻量级的 Go HTTP 框架，直接构建在 Go 1.22+ 增强版
 [`net/http.ServeMux`](https://pkg.go.dev/net/http#ServeMux) 之上。它提供了
-中间件链、子分组嵌套、自动 404/405 区分、泛型业务处理器，以及一系列开箱即用的
-内置中间件——无需引入任何第三方路由库。
+中间件链、子分组嵌套、自动 404/405 区分、泛型业务处理器，以及一组内置中间件
+——无需引入任何第三方路由库。
 
 [![CI](https://github.com/rambollwong/rainbowferret/actions/workflows/ci.yml/badge.svg)](https://github.com/rambollwong/rainbowferret/actions/workflows/ci.yml)
 [![Go Version](https://img.shields.io/badge/Go-1.22%2B-00ADD8?logo=go)](https://go.dev/)
@@ -35,9 +35,10 @@ RainbowFerret 是一个轻量级的 Go HTTP 框架，直接构建在 Go 1.22+ �
 ## 安装
 
 ```bash
-go get github.com/rambollwong/rainbowferret@latest
+go get github.com/rambollwong/rainbowferret@main
 ```
 
+下文描述的是 `main` 分支的包结构；发布下一个 tag 后可改用 `@latest`。
 需要 **Go 1.22 及以上**版本。
 
 ## 快速开始
@@ -120,10 +121,11 @@ root.StaticFS("/", sub)
 
 `Group` 封装了 `http.ServeMux`，管理以下内容：
 
-- **中间件栈** — 分组级中间件会追加到该分组下每条路由的前面。
+- **中间件栈** — 分组级中间件会追加到调用之后注册的路由前面；`Use` 不影响
+  已经注册的路由。
 - **路径前缀** — 通过 `Group("/v1")` 创建的子分组会自动为其所有路由添加 `"/v1"` 前缀。
-- **共享 mux 与路由树** — 同根派生的所有分组共享同一个底层 mux 和纯路径树，
-  用于精确的 405 检测。
+- **共享 mux、路由树与 404/405 处理器** — 同根派生的所有分组共享同一个底层
+  mux、用于 405 检测的纯路径树，以及 `NotFound`/`MethodNotAllowed` 处理器。
 
 使用 `ferret.NewRootGroup(sm, middleware...)` 创建根分组，再通过
 `root.Group("/prefix", middleware...)` 创建子分组。
@@ -135,7 +137,8 @@ type Middleware func(next http.Handler) http.Handler
 ```
 
 中间件按 FIFO 顺序执行（先添加的最外层，请求进入时最先执行、响应返回时最后执行）。
-使用 `ferret.Chain(ms...)` 将多个中间件组合为一个。中间件可在三个层级挂载：
+`Use` 只影响调用之后注册的路由；子分组创建时会快照父分组的中间件。使用
+`ferret.Chain(ms...)` 将多个中间件组合为一个。中间件可在三个层级挂载：
 
 1. **根分组** — 作用于应用中的所有路由。
 2. **子分组** — 作用于该前缀下的所有路由。
@@ -143,8 +146,8 @@ type Middleware func(next http.Handler) http.Handler
 
 ### 泛型处理器
 
-泛型处理器类型使用分离的请求（T）与响应（R）类型参数，在所有 Go 版本（1.18+）
-均可用：
+泛型处理器类型使用分离的请求（T）与响应（R）类型参数，本身只需要 Go 1.18+；
+框架整体要求 Go 1.22+：
 
 ```go
 type Handler[T, R any] interface {
@@ -174,6 +177,7 @@ api.PostHandler("/users", CreateUserHandler{})
 | 中间件              | 签名                                              | 说明                                                                                                                 |
 | ------------------- | ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
 | **Recoverer**       | `middleware.Recoverer`                            | 从 panic 中恢复，记录堆栈，返回 `500`（若 panic 值为 `*httperr.HTTPError` 则使用其状态码）。                           |
+| **BaseAuth**        | `middleware.BaseAuth(cfg)`                        | 通过 `Authorization` 方案或 API key 头鉴权；仅当设置 `APIKeyHeader` 时启用 API key 回退。                              |
 | **ErrorHandler**    | `middleware.ErrorHandler(h)`                      | 为 `handler.HandleT` 注入内部错误上报器；客户端仍收到脱敏后的 `500` 响应。                                                |
 | **Logger**          | `middleware.Logger()`                             | 记录每个请求的日志：方法、路径、状态码、耗时、响应体大小。可通过 `LoggerWithConfig(cfg)` 配置；`OnLog` 接收结构化 `LogEntry`。 |
 | **RequestID**       | `middleware.RequestID()`                          | 为每个请求确保唯一 ID。客户端传入的 ID 仅在 1-128 个可见 ASCII 字符时复用，否则生成带主机名前缀的新 ID。 |
@@ -187,25 +191,26 @@ api.PostHandler("/users", CreateUserHandler{})
 所有中间件均遵循标准的 `func(http.Handler) http.Handler` 签名，可通过
 `ferret.Chain` 自由组合。
 
-## 工具包
+## 支撑包
 
-### `util` — 处理器辅助函数
+| 包 | 函数 / 类型 | 说明 |
+| --- | --- | --- |
+| `binding` | `Bind(r, &v)` | 根据 `Content-Type` 自动绑定 JSON、XML、表单。URL 参数优先于表单值；请求体默认限制 1 MiB，可用 `BindWithConfig` 调整。 |
+| `binding` | `BindWithConfig(r, &v, cfg)` | 与 `Bind` 相同，可通过 `MaxBodyBytes` 调整请求体上限；超限返回 413。 |
+| `binding` | `DecodeJSON / DecodeXML / DecodeForm` | 解码 JSON、XML 或表单请求体。 |
+| `binding` | `PathParam / QueryParam` | 读取路径通配符与查询参数，提供 `Int`、`Float`、`Bool`、`Int64` 等类型变体。 |
+| `binding` | `Validator` | 若绑定结构体实现 `Validate() error`，绑定后自动调用。 |
+| `binding` | `FormDecoder / ParamDecoder` | 让类型自行接管表单或 URL 参数绑定（适用于无法携带 tag 的生成代码）。 |
+| `render` | `WriteJSON / WriteXML / WriteText / WriteNoContent` | 写入常见格式的响应。 |
+| `render` | `WriteStream(w, code, contentType, reader)` | 流式输出响应（适用于文件下载或 SSE）。 |
+| `handler` | `HandleT(handlerFn)` | 将 `HandlerFunc[T, R]` 包装为 `http.HandlerFunc`。 |
+| `handler` | `IsNil(v)` | 判断是否为 nil，包括带类型 nil（指针、slice、map、chan、func、interface）。 |
+| `handler` | `WithErrorHandler / ErrorHandlerFrom / DefaultErrorHandler` | 注入并使用 `HandleT` 的内部错误上报器。 |
+| `handler` | `Handler[T, R]` / `HandlerFunc[T, R]` | 泛型处理器接口与函数类型，请求/响应类型分离。 |
+| `httperr` | `HTTPError` | 携带 HTTP 状态码的标准错误类型。 |
+| `httperr` | `BadRequest / NotFound / Internal / …` | 常用 `HTTPError` 的工厂函数。 |
 
-| 函数                                                | 说明                                                                             |
-| --------------------------------------------------- | -------------------------------------------------------------------------------- |
-| `HandleT(handlerFn)`                                | 将 `HandlerFunc[T, R]` 包装为标准 `http.HandlerFunc`。                           |
-| `IsNil(v)`                                          | 判断 `v` 是否为 nil，包括带类型 nil（指针、slice、map、chan、func、interface）。 |
-| `Bind(r, &v)`                                       | 根据 `Content-Type` 自动将请求体绑定到结构体（JSON、XML、表单）。URL 参数优先于表单值；请求体默认限制 1 MiB，可用 `BindWithConfig` 调整。 |
-| `BindWithConfig(r, &v, cfg)`                        | 与 `Bind` 相同，可通过 `MaxBodyBytes` 调整请求体上限；超限返回 413。            |
-| `DecodeJSON / DecodeXML / DecodeForm`               | 为 JSON、XML 或表单数据解码请求体。                                              |
-| `WriteJSON / WriteXML / WriteText / WriteNoContent` | 写入常见格式的响应。                                                             |
-| `WriteStream(w, code, contentType, reader)`         | 流式输出响应（适用于文件下载或 SSE）。                                           |
-| `PathParam(r, name)` / `QueryParam(r, name)`        | 读取路径通配符和查询参数，提供 `Int`、`Float`、`Bool`、`Int64` 等类型变体。      |
-| `Validator` 接口                                    | 若绑定的结构体实现了 `Validate() error`，绑定后自动调用校验。                    |
-| `FormDecoder` 接口                                  | 表单部分委托给 `DecodeForm`，跳过 `form` tag 填充。                              |
-| `ParamDecoder` 接口                                 | URL 参数部分委托给 `DecodeParam`，跳过 `param` tag 填充。                        |
-
-`FormDecoder` / `ParamDecoder` 让无法携带结构体 tag 的生成代码（如 protobuf 的 `.pb.go`）也能参与绑定：
+`binding.FormDecoder` / `binding.ParamDecoder` 让无法携带结构体 tag 的生成代码（如 protobuf 的 `.pb.go`）也能参与绑定：
 
 ```go
 func (u *User) DecodeForm(r *http.Request) error {
@@ -220,14 +225,6 @@ func (u *User) DecodeParam(r *http.Request) error {
 ```
 
 检测发生在目标类型层面：实现某接口即完全接管该部分绑定（对应 tag 不再填充）。未实现接口的另一部分仍走 tag 填充。
-
-### `types` — 共享类型
-
-| 类型                                   | 说明                                          |
-| -------------------------------------- | --------------------------------------------- |
-| `HTTPError`                            | 携带 HTTP 状态码的标准错误类型。              |
-| `Handler[T, R]` / `HandlerFunc[T, R]`  | 泛型处理器接口与函数类型，请求/响应类型分离。 |
-| `BadRequest / NotFound / Internal / …` | 常用 `HTTPError` 的工厂函数。                 |
 
 ## 示例
 
@@ -244,7 +241,7 @@ func (u *User) DecodeParam(r *http.Request) error {
 
 **sub-group** 示例展示了子分组嵌套和中间件继承（Logger → Timeout → RequestID）。
 
-**middleware** 示例将所有内置中间件组合为一个生产就绪的服务。
+**middleware** 示例组合了多个内置中间件。
 
 **rest-api** 示例展示了中间件（`Logger`、`RequestID`、`ContentType`）、
 子分组（`/api/v1`）以及泛型 `HandlerFunc` 处理器 — 请求体自动解码为 JSON，
