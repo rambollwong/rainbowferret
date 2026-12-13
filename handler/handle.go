@@ -1,10 +1,12 @@
-package util
+package handler
 
 import (
 	"net/http"
 	"reflect"
 
-	"github.com/rambollwong/rainbowferret/types"
+	"github.com/rambollwong/rainbowferret/binding"
+	"github.com/rambollwong/rainbowferret/httperr"
+	"github.com/rambollwong/rainbowferret/render"
 )
 
 // HandleT wraps a generic HandlerFunc into a standard http.HandlerFunc.
@@ -12,10 +14,10 @@ import (
 // function, and writes the result as JSON. When the handler function returns
 // a nil value it responds with 204 No Content instead of a JSON null body.
 //
-// When the response implements types.SuccessStatuser, its SuccessStatus() code
+// When the response implements SuccessStatuser, its SuccessStatus() code
 // is used instead of the default 200 OK (e.g. 201 Created).
 //
-// Errors returned by handlerFn: a *types.HTTPError is written as-is; any other
+// Errors returned by handlerFn: a *httperr.HTTPError is written as-is; any other
 // error is reported through the context ErrorHandler (see WithErrorHandler) and
 // answered with a fixed 500 response, so internal details are not exposed.
 //
@@ -23,44 +25,44 @@ import (
 // 它自动将请求体解码为 T，调用处理函数，并将结果写为 JSON。
 // 当处理函数返回 nil 值时，返回 204 No Content 而非 JSON null 响应体。
 //
-// 当响应实现了 types.SuccessStatuser 时，会使用其 SuccessStatus() 返回的
+// 当响应实现了 SuccessStatuser 时，会使用其 SuccessStatus() 返回的
 // 状态码替代默认的 200 OK（如 201 Created）。
 //
-// handlerFn 返回的错误：*types.HTTPError 原样写出；其他错误通过 context 中的
+// handlerFn 返回的错误：*httperr.HTTPError 原样写出；其他错误通过 context 中的
 // ErrorHandler（见 WithErrorHandler）上报，并返回固定的 500 响应，避免内部
 // 细节泄露给客户端。
-func HandleT[T, R any](handlerFn types.HandlerFunc[T, R]) func(w http.ResponseWriter, r *http.Request) {
+func HandleT[T, R any](handlerFn HandlerFunc[T, R]) func(w http.ResponseWriter, r *http.Request) {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req T
 		if err := bindRequest(r, &req); err != nil {
-			e, ok := err.(*types.HTTPError)
+			e, ok := err.(*httperr.HTTPError)
 			if !ok {
-				e = types.BadRequest(err.Error())
+				e = httperr.BadRequest(err.Error())
 			}
-			WriteJSON(w, e.Code, e)
+			render.WriteJSON(w, e.Code, e)
 			return
 		}
 		// do something with req
 		ctx := r.Context()
 		res, err := handlerFn(ctx, req)
 		if err != nil {
-			if e, ok := err.(*types.HTTPError); ok {
-				WriteJSON(w, e.Code, e)
+			if e, ok := err.(*httperr.HTTPError); ok {
+				render.WriteJSON(w, e.Code, e)
 			} else {
 				reportInternalError(ctx, r, err)
-				WriteJSON(w, http.StatusInternalServerError, types.Internal("internal server error"))
+				render.WriteJSON(w, http.StatusInternalServerError, httperr.Internal("internal server error"))
 			}
 			return
 		}
 		// then write response to w
 		if IsNil(res) {
-			WriteNoContent(w)
+			render.WriteNoContent(w)
 		} else {
 			code := http.StatusOK
-			if ss, ok := any(res).(types.SuccessStatuser); ok {
+			if ss, ok := any(res).(SuccessStatuser); ok {
 				code = ss.SuccessStatus()
 			}
-			WriteJSON(w, code, res)
+			render.WriteJSON(w, code, res)
 		}
 	}
 }
@@ -80,8 +82,8 @@ func bindRequest[T any](r *http.Request, target *T) error {
 			if elem.IsNil() {
 				elem.Set(reflect.New(elem.Type().Elem()))
 			}
-			return Bind(r, elem.Interface())
+			return binding.Bind(r, elem.Interface())
 		}
 	}
-	return Bind(r, target)
+	return binding.Bind(r, target)
 }

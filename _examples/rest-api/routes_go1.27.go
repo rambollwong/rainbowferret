@@ -1,9 +1,9 @@
 // This file registers routes using the Go 1.27+ method-style API on *Group,
-// where each handler is a struct implementing types.Handler[T, R] with a
+// where each handler is a struct implementing handler.Handler[T, R] with a
 // concrete request (T) and response (R) type.
 //
 // 本文件使用 Go 1.27+ 的 *Group 方法式 API 注册路由，
-// 每个处理器是实现 types.Handler[T, R] 的结构体，请求（T）与响应（R）
+// 每个处理器是实现 handler.Handler[T, R] 的结构体，请求（T）与响应（R）
 // 均为具体类型。
 //
 //go:build go1.27

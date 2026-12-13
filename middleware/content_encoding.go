@@ -4,8 +4,8 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/rambollwong/rainbowferret/types"
-	"github.com/rambollwong/rainbowferret/util"
+	"github.com/rambollwong/rainbowferret/httperr"
+	"github.com/rambollwong/rainbowferret/render"
 )
 
 // ContentEncoding returns middleware that rejects requests whose
@@ -34,7 +34,7 @@ func ContentEncoding(allowed ...string) func(next http.Handler) http.Handler {
 
 			enc := strings.ToLower(strings.TrimSpace(r.Header.Get("Content-Encoding")))
 			if !allow[enc] {
-				util.WriteJSON(w, http.StatusUnsupportedMediaType, &types.HTTPError{
+				render.WriteJSON(w, http.StatusUnsupportedMediaType, &httperr.HTTPError{
 					Code:    http.StatusUnsupportedMediaType,
 					Message: "unsupported content encoding: " + enc,
 				})

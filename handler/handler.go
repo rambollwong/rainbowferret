@@ -1,4 +1,9 @@
-package types
+// Package handler defines typed request/response handlers, the HandleT
+// adapter, nil detection helpers and the internal-error reporting hook.
+//
+// Package handler 定义类型化请求/响应处理器、HandleT 适配器、nil 判断辅助
+// 以及内部错误上报钩子。
+package handler
 
 import (
 	"context"

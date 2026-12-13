@@ -12,8 +12,7 @@
 package ferret
 
 import (
-	"github.com/rambollwong/rainbowferret/types"
-	"github.com/rambollwong/rainbowferret/util"
+	"github.com/rambollwong/rainbowferret/handler"
 )
 
 // GetHandler registers a GET handler backed by a generic Handler interface.
@@ -22,8 +21,8 @@ import (
 //
 // GetHandler 注册一个由泛型 Handler 接口支持的 GET 处理器。
 // 请求体自动解码为 T，响应自动 JSON 编码。
-func (g *Group) GetHandler[T, R any](pattern string, handler types.Handler[T, R], mws ...Middleware) {
-	g.Get(pattern, util.HandleT(handler.Handle), mws...)
+func (g *Group) GetHandler[T, R any](pattern string, h handler.Handler[T, R], mws ...Middleware) {
+	g.Get(pattern, handler.HandleT(h.Handle), mws...)
 }
 
 // PostHandler registers a POST handler backed by a generic Handler interface.
@@ -32,42 +31,42 @@ func (g *Group) GetHandler[T, R any](pattern string, handler types.Handler[T, R]
 //
 // PostHandler 注册一个由泛型 Handler 接口支持的 POST 处理器。
 // 请求体自动解码为 T，响应自动 JSON 编码。
-func (g *Group) PostHandler[T, R any](pattern string, handler types.Handler[T, R], mws ...Middleware) {
-	g.Post(pattern, util.HandleT(handler.Handle), mws...)
+func (g *Group) PostHandler[T, R any](pattern string, h handler.Handler[T, R], mws ...Middleware) {
+	g.Post(pattern, handler.HandleT(h.Handle), mws...)
 }
 
 // DeleteHandler registers a DELETE handler backed by a generic Handler interface.
 //
 // DeleteHandler 注册一个由泛型 Handler 接口支持的 DELETE 处理器。
-func (g *Group) DeleteHandler[T, R any](pattern string, handler types.Handler[T, R], mws ...Middleware) {
-	g.Delete(pattern, util.HandleT(handler.Handle), mws...)
+func (g *Group) DeleteHandler[T, R any](pattern string, h handler.Handler[T, R], mws ...Middleware) {
+	g.Delete(pattern, handler.HandleT(h.Handle), mws...)
 }
 
 // OptionsHandler registers an OPTIONS handler backed by a generic Handler interface.
 //
 // OptionsHandler 注册一个由泛型 Handler 接口支持的 OPTIONS 处理器。
-func (g *Group) OptionsHandler[T, R any](pattern string, handler types.Handler[T, R], mws ...Middleware) {
-	g.Options(pattern, util.HandleT(handler.Handle), mws...)
+func (g *Group) OptionsHandler[T, R any](pattern string, h handler.Handler[T, R], mws ...Middleware) {
+	g.Options(pattern, handler.HandleT(h.Handle), mws...)
 }
 
 // PatchHandler registers a PATCH handler backed by a generic Handler interface.
 //
 // PatchHandler 注册一个由泛型 Handler 接口支持的 PATCH 处理器。
-func (g *Group) PatchHandler[T, R any](pattern string, handler types.Handler[T, R], mws ...Middleware) {
-	g.Patch(pattern, util.HandleT(handler.Handle), mws...)
+func (g *Group) PatchHandler[T, R any](pattern string, h handler.Handler[T, R], mws ...Middleware) {
+	g.Patch(pattern, handler.HandleT(h.Handle), mws...)
 }
 
 // PutHandler registers a PUT handler backed by a generic Handler interface.
 //
 // PutHandler 注册一个由泛型 Handler 接口支持的 PUT 处理器。
-func (g *Group) PutHandler[T, R any](pattern string, handler types.Handler[T, R], mws ...Middleware) {
-	g.Put(pattern, util.HandleT(handler.Handle), mws...)
+func (g *Group) PutHandler[T, R any](pattern string, h handler.Handler[T, R], mws ...Middleware) {
+	g.Put(pattern, handler.HandleT(h.Handle), mws...)
 }
 
 // MethodHandler registers a handler for the given HTTP method, backed by a
 // generic Handler interface.
 //
 // MethodHandler 为指定 HTTP 方法注册一个由泛型 Handler 接口支持的处理器。
-func (g *Group) MethodHandler[T, R any](method, pattern string, handler types.Handler[T, R], mws ...Middleware) {
-	g.MethodFunc(method, pattern, util.HandleT(handler.Handle), mws...)
+func (g *Group) MethodHandler[T, R any](method, pattern string, h handler.Handler[T, R], mws ...Middleware) {
+	g.MethodFunc(method, pattern, handler.HandleT(h.Handle), mws...)
 }

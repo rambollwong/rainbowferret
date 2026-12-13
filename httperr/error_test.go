@@ -1,4 +1,4 @@
-package types
+package httperr
 
 import (
 	"net/http"

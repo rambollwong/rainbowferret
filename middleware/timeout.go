@@ -11,8 +11,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/rambollwong/rainbowferret/types"
-	"github.com/rambollwong/rainbowferret/util"
+	"github.com/rambollwong/rainbowferret/httperr"
+	"github.com/rambollwong/rainbowferret/render"
 )
 
 // Timeout returns middleware that enforces a response deadline. The handler
@@ -405,7 +405,7 @@ func declaredContentLength(h http.Header) int {
 }
 
 var defaultTimeoutHandler http.HandlerFunc = func(w http.ResponseWriter, _ *http.Request) {
-	util.WriteJSON(w, http.StatusGatewayTimeout, &types.HTTPError{
+	render.WriteJSON(w, http.StatusGatewayTimeout, &httperr.HTTPError{
 		Code:    http.StatusGatewayTimeout,
 		Message: http.StatusText(http.StatusGatewayTimeout),
 	})

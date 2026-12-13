@@ -168,7 +168,7 @@ type HandlerFunc[T, R any] func(ctx context.Context, req T) (res R, err error)
 
 They encapsulate a three-step flow: **decode → handle → encode**. The framework
 decodes the request body into `T`, calls your handler, and writes the result as
-JSON. A nil result produces `204 No Content` (detected via `util.IsNil`).
+JSON. A nil result produces `204 No Content` (detected via `handler.IsNil`).
 
 Registration has two forms:
 
@@ -178,7 +178,7 @@ ferret.GetHandler(api, "/users/{id}", getUser)     // func(ctx, struct{}) (UserR
 ferret.PostHandler(api, "/users", createUser)
 
 // Method-style on *Group — Go 1.27+ only (uses generic methods).
-api.GetHandler("/users/{id}", GetUserHandler{})    // implements types.Handler[T, R]
+api.GetHandler("/users/{id}", GetUserHandler{})    // implements handler.Handler[T, R]
 api.PostHandler("/users", CreateUserHandler{})
 ```
 
@@ -186,8 +186,8 @@ api.PostHandler("/users", CreateUserHandler{})
 
 | Middleware          | Signature                                         | Description                                                                                                                                                         |
 | ------------------- | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Recoverer**       | `middleware.Recoverer`                            | Recovers from panics, logs the stack trace, and responds with `500` (or the code carried by `*types.HTTPError`).                                                    |
-| **ErrorHandler**    | `middleware.ErrorHandler(h)`                      | Injects an internal-error reporter for `util.HandleT`; clients still receive the masked `500` response.                                                                |
+| **Recoverer**       | `middleware.Recoverer`                            | Recovers from panics, logs the stack trace, and responds with `500` (or the code carried by `*httperr.HTTPError`).                                                    |
+| **ErrorHandler**    | `middleware.ErrorHandler(h)`                      | Injects an internal-error reporter for `handler.HandleT`; clients still receive the masked `500` response.                                                                |
 | **Logger**          | `middleware.Logger()`                             | Logs every request: method, path, status, duration, body size. Configurable via `LoggerWithConfig(cfg)`; `OnLog` receives a structured `LogEntry`.                    |
 | **RequestID**       | `middleware.RequestID()`                          | Ensures a unique request ID on every request. Reuses a client-supplied ID only when it is 1-128 visible ASCII characters; otherwise generates one with a hostname prefix. |
 | **Timeout**         | `middleware.Timeout(d)`                           | Runs the handler in its own goroutine and buffers the response; sends `504 Gateway Timeout` when the deadline fires. Oversized or flushed responses stream through and can no longer be replaced. |

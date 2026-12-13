@@ -4,8 +4,8 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/rambollwong/rainbowferret/types"
-	"github.com/rambollwong/rainbowferret/util"
+	"github.com/rambollwong/rainbowferret/httperr"
+	"github.com/rambollwong/rainbowferret/render"
 )
 
 // BaseAuthConfig holds the configuration for the BaseAuth middleware.
@@ -56,7 +56,7 @@ func BaseAuth(cfg BaseAuthConfig) func(next http.Handler) http.Handler {
 			scheme, key, ok := extractCredential(r, schemes, apiKeyHeader)
 			if !ok || cfg.AuthFunc == nil || !cfg.AuthFunc(scheme, key) {
 				w.Header().Set("WWW-Authenticate", challenge)
-				util.WriteJSON(w, http.StatusUnauthorized, types.Unauthorized("unauthorized"))
+				render.WriteJSON(w, http.StatusUnauthorized, httperr.Unauthorized("unauthorized"))
 				return
 			}
 			next.ServeHTTP(w, r)

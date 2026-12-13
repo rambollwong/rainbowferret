@@ -1,4 +1,8 @@
-package types
+// Package httperr defines HTTP errors that carry a status code and convenience
+// constructors for common responses.
+//
+// Package httperr 定义携带 HTTP 状态码的错误类型，以及常用响应的便捷构造器。
+package httperr
 
 // HTTPError is an error that carries an HTTP status code.
 //

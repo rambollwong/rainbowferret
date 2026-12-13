@@ -1,7 +1,6 @@
-package util
+package binding
 
 import (
-	"context"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -10,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/rambollwong/rainbowferret/types"
+	"github.com/rambollwong/rainbowferret/httperr"
 )
 
 type bindReq struct {
@@ -69,9 +68,9 @@ func TestBindUnsupportedMediaType(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected error for unsupported media type")
 	}
-	he, ok := err.(*types.HTTPError)
+	he, ok := err.(*httperr.HTTPError)
 	if !ok {
-		t.Fatalf("expected *types.HTTPError, got %T", err)
+		t.Fatalf("expected *httperr.HTTPError, got %T", err)
 	}
 	if he.Code != http.StatusUnsupportedMediaType {
 		t.Fatalf("expected 415, got %d", he.Code)
@@ -134,9 +133,9 @@ func TestDecodeFormRejectsNonForm(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected error for non-form content type")
 	}
-	he, ok := err.(*types.HTTPError)
+	he, ok := err.(*httperr.HTTPError)
 	if !ok {
-		t.Fatalf("expected *types.HTTPError, got %T", err)
+		t.Fatalf("expected *httperr.HTTPError, got %T", err)
 	}
 	if he.Code != http.StatusUnsupportedMediaType {
 		t.Fatalf("expected 415, got %d", he.Code)
@@ -166,9 +165,9 @@ func TestDecodeXMLRejectsNonXML(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected error for non-xml content type")
 	}
-	he, ok := err.(*types.HTTPError)
+	he, ok := err.(*httperr.HTTPError)
 	if !ok {
-		t.Fatalf("expected *types.HTTPError, got %T", err)
+		t.Fatalf("expected *httperr.HTTPError, got %T", err)
 	}
 	if he.Code != http.StatusUnsupportedMediaType {
 		t.Fatalf("expected 415, got %d", he.Code)
@@ -378,7 +377,7 @@ func TestBindBodyLimit(t *testing.T) {
 	}
 	err := BindWithConfig(r, &v, BindConfig{MaxBodyBytes: 10})
 
-	var httpErr *types.HTTPError
+	var httpErr *httperr.HTTPError
 	if !errors.As(err, &httpErr) || httpErr.Code != http.StatusRequestEntityTooLarge {
 		t.Fatalf("expected 413 HTTPError, got %v", err)
 	}
@@ -484,36 +483,5 @@ func TestFillFromParamsPathAndQuery(t *testing.T) {
 	var v2 req
 	if err := fillFromParams(r2, &v2); err == nil {
 		t.Fatal("expected parse error")
-	}
-}
-
-func TestHandleTBindError(t *testing.T) {
-	h := HandleT(func(_ context.Context, _ struct{}) (struct{}, error) {
-		return struct{}{}, nil
-	})
-
-	r := httptest.NewRequest("POST", "/", strings.NewReader(`{bad`))
-	r.Header.Set("Content-Type", "application/json")
-	w := httptest.NewRecorder()
-	h(w, r)
-
-	if w.Code != http.StatusBadRequest {
-		t.Fatalf("expected 400, got %d", w.Code)
-	}
-}
-
-func TestHandleTNoContent(t *testing.T) {
-	type req struct{}
-	type res struct{}
-
-	h := HandleT(func(_ context.Context, _ req) (*res, error) {
-		return nil, nil
-	})
-
-	w := httptest.NewRecorder()
-	h(w, httptest.NewRequest("GET", "/", nil))
-
-	if w.Code != http.StatusNoContent {
-		t.Fatalf("expected 204, got %d", w.Code)
 	}
 }

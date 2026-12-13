@@ -5,8 +5,8 @@ import (
 	"net/http"
 	"runtime/debug"
 
-	"github.com/rambollwong/rainbowferret/types"
-	"github.com/rambollwong/rainbowferret/util"
+	"github.com/rambollwong/rainbowferret/httperr"
+	"github.com/rambollwong/rainbowferret/render"
 )
 
 // Recoverer is middleware that recovers from panics, logs the stack trace,
@@ -27,11 +27,11 @@ func Recoverer(next http.Handler) http.Handler {
 				if rec == http.ErrAbortHandler {
 					panic(rec)
 				}
-				if httpErr, ok := rec.(*types.HTTPError); ok {
-					util.WriteJSON(w, httpErr.Code, httpErr)
+				if httpErr, ok := rec.(*httperr.HTTPError); ok {
+					render.WriteJSON(w, httpErr.Code, httpErr)
 				} else {
 					log.Printf("panic: %v\n%s", rec, debug.Stack())
-					util.WriteJSON(w, 500, &types.HTTPError{Code: 500, Message: "internal server error"})
+					render.WriteJSON(w, 500, &httperr.HTTPError{Code: 500, Message: "internal server error"})
 				}
 			}
 		}()

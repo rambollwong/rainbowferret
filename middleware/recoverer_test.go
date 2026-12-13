@@ -5,7 +5,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/rambollwong/rainbowferret/types"
+	"github.com/rambollwong/rainbowferret/httperr"
 )
 
 func TestRecovererGenericPanic(t *testing.T) {
@@ -23,7 +23,7 @@ func TestRecovererGenericPanic(t *testing.T) {
 
 func TestRecovererHTTPError(t *testing.T) {
 	h := Recoverer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		panic(types.BadRequest("bad input"))
+		panic(httperr.BadRequest("bad input"))
 	}))
 
 	w := httptest.NewRecorder()

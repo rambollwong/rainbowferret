@@ -4,8 +4,8 @@ import (
 	"mime"
 	"net/http"
 
-	"github.com/rambollwong/rainbowferret/types"
-	"github.com/rambollwong/rainbowferret/util"
+	"github.com/rambollwong/rainbowferret/httperr"
+	"github.com/rambollwong/rainbowferret/render"
 )
 
 // ContentCharset returns middleware that rejects requests whose Content-Type
@@ -47,7 +47,7 @@ func ContentCharset(allowed ...string) func(next http.Handler) http.Handler {
 			}
 
 			if !allow[http.CanonicalHeaderKey(charset)] {
-				util.WriteJSON(w, http.StatusUnsupportedMediaType, &types.HTTPError{
+				render.WriteJSON(w, http.StatusUnsupportedMediaType, &httperr.HTTPError{
 					Code:    http.StatusUnsupportedMediaType,
 					Message: "unsupported charset: " + charset,
 				})

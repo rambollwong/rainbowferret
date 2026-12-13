@@ -1,4 +1,10 @@
-package util
+// Package binding provides request binding and decoding for JSON, XML and
+// form payloads, including form/param decoder hooks and typed URL parameter
+// helpers.
+//
+// Package binding 提供 JSON、XML 与表单请求的绑定与解码，包括 form/param
+// 解码器接管接口以及类型化的 URL 参数辅助函数。
+package binding
 
 import (
 	"encoding/json"
@@ -11,7 +17,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/rambollwong/rainbowferret/types"
+	"github.com/rambollwong/rainbowferret/httperr"
 )
 
 // Validator is the interface for validating the decoded value.
@@ -81,10 +87,10 @@ func Bind(r *http.Request, v any) error {
 
 // BindWithConfig binds the request to v according to Content-Type, applying
 // the request body limit from cfg. Bodies over the limit produce a 413
-// *types.HTTPError.
+// *httperr.HTTPError.
 //
 // BindWithConfig 根据 Content-Type 将请求绑定到 v，并应用 cfg 中的请求体上限。
-// 超过上限的请求体会返回 413 *types.HTTPError。
+// 超过上限的请求体会返回 413 *httperr.HTTPError。
 func BindWithConfig(r *http.Request, v any, cfg BindConfig) error {
 	max := cfg.MaxBodyBytes
 	if max <= 0 {
@@ -97,7 +103,7 @@ func BindWithConfig(r *http.Request, v any, cfg BindConfig) error {
 	err := bind(r, v)
 	var maxErr *http.MaxBytesError
 	if errors.As(err, &maxErr) {
-		return types.NewHTTPError(http.StatusRequestEntityTooLarge, "request body too large")
+		return httperr.NewHTTPError(http.StatusRequestEntityTooLarge, "request body too large")
 	}
 	return err
 }
@@ -150,7 +156,7 @@ func bind(r *http.Request, v any) error {
 		}
 		return nil
 	default:
-		return types.UnsupportedMediaType(fmt.Sprintf("unsupported media type: %q", mediaType))
+		return httperr.UnsupportedMediaType(fmt.Sprintf("unsupported media type: %q", mediaType))
 	}
 }
 
@@ -162,7 +168,7 @@ func bind(r *http.Request, v any) error {
 func DecodeJSON(r *http.Request, v any) error {
 	mediaType := mediaTypeOf(r)
 	if !strings.EqualFold(mediaType, "application/json") {
-		return types.UnsupportedMediaType(fmt.Sprintf("unsupported media type: %q", mediaType))
+		return httperr.UnsupportedMediaType(fmt.Sprintf("unsupported media type: %q", mediaType))
 	}
 
 	defer func() { _ = r.Body.Close() }()
@@ -185,7 +191,7 @@ func DecodeXML(r *http.Request, v any) error {
 	mediaType := mediaTypeOf(r)
 	if !strings.EqualFold(mediaType, "application/xml") &&
 		!strings.EqualFold(mediaType, "text/xml") {
-		return types.UnsupportedMediaType(fmt.Sprintf("unsupported media type: %q", mediaType))
+		return httperr.UnsupportedMediaType(fmt.Sprintf("unsupported media type: %q", mediaType))
 	}
 
 	defer func() { _ = r.Body.Close() }()
@@ -213,7 +219,7 @@ func DecodeForm(r *http.Request, v any) error {
 	mediaType := mediaTypeOf(r)
 	if !strings.EqualFold(mediaType, "application/x-www-form-urlencoded") &&
 		!strings.EqualFold(mediaType, "multipart/form-data") {
-		return types.UnsupportedMediaType(fmt.Sprintf("unsupported media type: %q", mediaType))
+		return httperr.UnsupportedMediaType(fmt.Sprintf("unsupported media type: %q", mediaType))
 	}
 
 	if err := parseForm(r, mediaType); err != nil {

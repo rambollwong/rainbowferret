@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/rambollwong/rainbowferret/util"
+	"github.com/rambollwong/rainbowferret/handler"
 )
 
 // TestErrorHandlerMiddlewareReportsHandleTError verifies that the injected
@@ -24,7 +24,7 @@ func TestErrorHandlerMiddlewareReportsHandleTError(t *testing.T) {
 	})
 
 	h := mw(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		util.HandleT(func(_ context.Context, _ struct{}) (struct{}, error) {
+		handler.HandleT(func(_ context.Context, _ struct{}) (struct{}, error) {
 			return struct{}{}, errors.New("boom")
 		})(w, r)
 	}))

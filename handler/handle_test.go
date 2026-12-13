@@ -1,4 +1,4 @@
-package util
+package handler
 
 import (
 	"context"
@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/rambollwong/rainbowferret/types"
+	"github.com/rambollwong/rainbowferret/httperr"
 )
 
 func TestHandleTPointerRequest(t *testing.T) {
@@ -17,7 +17,7 @@ func TestHandleTPointerRequest(t *testing.T) {
 	}
 
 	h := HandleT(
-		types.HandlerFunc[*userReq, map[string]string](
+		HandlerFunc[*userReq, map[string]string](
 			func(ctx context.Context, req *userReq) (map[string]string, error) {
 				if req == nil {
 					t.Error("req should not be nil")
@@ -65,9 +65,9 @@ func TestHandleTValueRequest(t *testing.T) {
 	}
 }
 
-// createdResp implements types.SuccessStatuser, returning 201 Created.
+// createdResp implements SuccessStatuser, returning 201 Created.
 //
-// createdResp 实现 types.SuccessStatuser，返回 201 Created。
+// createdResp 实现 SuccessStatuser，返回 201 Created。
 type createdResp struct {
 	ID string `json:"id"`
 }
@@ -136,7 +136,7 @@ func TestHandleTInternalErrorIsMasked(t *testing.T) {
 // TestHandleTHTTPErrorExposed 验证：显式返回的 HTTPError 保留状态码与消息。
 func TestHandleTHTTPErrorExposed(t *testing.T) {
 	h := HandleT(func(_ context.Context, _ struct{}) (struct{}, error) {
-		return struct{}{}, types.BadRequest("invalid user id")
+		return struct{}{}, httperr.BadRequest("invalid user id")
 	})
 
 	w := httptest.NewRecorder()
@@ -147,5 +147,36 @@ func TestHandleTHTTPErrorExposed(t *testing.T) {
 	}
 	if !strings.Contains(w.Body.String(), "invalid user id") {
 		t.Fatalf("expected HTTPError message, got %q", w.Body.String())
+	}
+}
+
+func TestHandleTBindError(t *testing.T) {
+	h := HandleT(func(_ context.Context, _ struct{}) (struct{}, error) {
+		return struct{}{}, nil
+	})
+
+	r := httptest.NewRequest("POST", "/", strings.NewReader(`{bad`))
+	r.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	h(w, r)
+
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400, got %d", w.Code)
+	}
+}
+
+func TestHandleTNoContent(t *testing.T) {
+	type req struct{}
+	type res struct{}
+
+	h := HandleT(func(_ context.Context, _ req) (*res, error) {
+		return nil, nil
+	})
+
+	w := httptest.NewRecorder()
+	h(w, httptest.NewRequest("GET", "/", nil))
+
+	if w.Code != http.StatusNoContent {
+		t.Fatalf("expected 204, got %d", w.Code)
 	}
 }

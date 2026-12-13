@@ -1,4 +1,7 @@
-package util
+// Package render writes JSON, XML, text, empty and streamed HTTP responses.
+//
+// Package render 写出 JSON、XML、文本、空响应与流式 HTTP 响应。
+package render
 
 import (
 	"bytes"

@@ -1,3 +1,9 @@
+// Package middleware provides HTTP middleware for logging, request IDs,
+// client IP resolution, panic recovery, timeouts, compression, content
+// negotiation, authentication and internal-error reporting.
+//
+// Package middleware 提供日志、请求 ID、客户端 IP 解析、panic 恢复、超时、
+// 压缩、内容协商、鉴权与内部错误上报等 HTTP 中间件。
 package middleware
 
 import (

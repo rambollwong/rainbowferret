@@ -154,7 +154,7 @@ type HandlerFunc[T, R any] func(ctx context.Context, req T) (res R, err error)
 
 它们封装了 **解码 → 处理 → 编码** 三步流程：框架将请求体解码为 `T`，调用你的
 处理器，最后将结果以 JSON 写入响应。nil 结果产生 `204 No Content`（通过
-`util.IsNil` 检测）。
+`handler.IsNil` 检测）。
 
 注册有两种形式：
 
@@ -164,7 +164,7 @@ ferret.GetHandler(api, "/users/{id}", getUser)     // func(ctx, struct{}) (UserR
 ferret.PostHandler(api, "/users", createUser)
 
 // *Group 上的方法式调用 — 仅 Go 1.27+（使用泛型方法）。
-api.GetHandler("/users/{id}", GetUserHandler{})    // 实现 types.Handler[T, R]
+api.GetHandler("/users/{id}", GetUserHandler{})    // 实现 handler.Handler[T, R]
 api.PostHandler("/users", CreateUserHandler{})
 ```
 
@@ -172,8 +172,8 @@ api.PostHandler("/users", CreateUserHandler{})
 
 | 中间件              | 签名                                              | 说明                                                                                                                 |
 | ------------------- | ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| **Recoverer**       | `middleware.Recoverer`                            | 从 panic 中恢复，记录堆栈，返回 `500`（若 panic 值为 `*types.HTTPError` 则使用其状态码）。                           |
-| **ErrorHandler**    | `middleware.ErrorHandler(h)`                      | 为 `util.HandleT` 注入内部错误上报器；客户端仍收到脱敏后的 `500` 响应。                                                |
+| **Recoverer**       | `middleware.Recoverer`                            | 从 panic 中恢复，记录堆栈，返回 `500`（若 panic 值为 `*httperr.HTTPError` 则使用其状态码）。                           |
+| **ErrorHandler**    | `middleware.ErrorHandler(h)`                      | 为 `handler.HandleT` 注入内部错误上报器；客户端仍收到脱敏后的 `500` 响应。                                                |
 | **Logger**          | `middleware.Logger()`                             | 记录每个请求的日志：方法、路径、状态码、耗时、响应体大小。可通过 `LoggerWithConfig(cfg)` 配置；`OnLog` 接收结构化 `LogEntry`。 |
 | **RequestID**       | `middleware.RequestID()`                          | 为每个请求确保唯一 ID。客户端传入的 ID 仅在 1-128 个可见 ASCII 字符时复用，否则生成带主机名前缀的新 ID。 |
 | **Timeout**         | `middleware.Timeout(d)`                           | 在独立 goroutine 中运行 handler 并缓冲响应；超时后丢弃未 Flush 的响应并返回 `504 Gateway Timeout`。超大或已流式写出的响应直接透传，不再被超时替换。 |

@@ -1,3 +1,9 @@
+// Package ferret provides a lightweight HTTP framework on top of
+// net/http.ServeMux: grouped routes, 404/405 distinction, middleware chains
+// and generic handler registration.
+//
+// Package ferret 基于 net/http.ServeMux 提供轻量 HTTP 框架：路由分组、
+// 404/405 区分、中间件链与泛型处理器注册。
 package ferret
 
 import (

@@ -5,8 +5,8 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/rambollwong/rainbowferret/types"
-	"github.com/rambollwong/rainbowferret/util"
+	"github.com/rambollwong/rainbowferret/httperr"
+	"github.com/rambollwong/rainbowferret/render"
 )
 
 // noBodyMethods is the set of HTTP methods that carry no request body and are
@@ -48,7 +48,7 @@ func ContentType(allowed ...string) func(next http.Handler) http.Handler {
 			}
 
 			if !allow[strings.ToLower(mediaType)] {
-				util.WriteJSON(w, http.StatusUnsupportedMediaType, &types.HTTPError{
+				render.WriteJSON(w, http.StatusUnsupportedMediaType, &httperr.HTTPError{
 					Code:    http.StatusUnsupportedMediaType,
 					Message: "unsupported media type: " + mediaType,
 				})
