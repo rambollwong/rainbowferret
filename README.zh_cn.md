@@ -172,6 +172,7 @@ api.PostHandler("/users", CreateUserHandler{})
 | 中间件              | 签名                                              | 说明                                                                                                                 |
 | ------------------- | ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
 | **Recoverer**       | `middleware.Recoverer`                            | 从 panic 中恢复，记录堆栈，返回 `500`（若 panic 值为 `*types.HTTPError` 则使用其状态码）。                           |
+| **ErrorHandler**    | `middleware.ErrorHandler(h)`                      | 为 `util.HandleT` 注入内部错误上报器；客户端仍收到脱敏后的 `500` 响应。                                                |
 | **Logger**          | `middleware.Logger()`                             | 记录每个请求的日志：方法、路径、状态码、耗时、响应体大小。可通过 `LoggerWithConfig(cfg)` 配置。                      |
 | **RequestID**       | `middleware.RequestID()`                          | 为每个请求确保唯一 ID。从 `X-Request-ID` 头读取（支持分布式追踪透传），或生成带主机名前缀的 ID。使用 `crypto/rand`。 |
 | **Timeout**         | `middleware.Timeout(d)`                           | 在独立 goroutine 中运行 handler 并缓冲响应；超时后丢弃未 Flush 的响应并返回 `504 Gateway Timeout`。超大或已流式写出的响应直接透传，不再被超时替换。 |
