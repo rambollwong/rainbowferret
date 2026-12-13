@@ -25,7 +25,8 @@ RainbowFerret 是一个轻量级的 Go HTTP 框架，直接构建在 Go 1.22+ �
   方法发起的请求返回 `405 Method Not Allowed`（含 `Allow` 头）；真正未知的路径
   返回 `404 Not Found`。同一路径结构在不同方法下可以使用不同的通配符名
   （如 `GET /u/{id}` 与 `POST /u/{name}`）。通过 `Handle`/`HandleFunc` 注册且
-  带方法前缀的模式也参与 405 检测。
+  带方法前缀的模式也参与 405 检测。任意分组设置的 `NotFound`/`MethodNotAllowed`
+  由整个分组树共享，最后一次设置生效。
 - **参数绑定** — `Bind` 根据 `Content-Type` 自动将 JSON、XML 和表单数据
   反序列化为 Go 结构体（类似 Gin 的 `ShouldBind`）；`PathParam` / `QueryParam`
   系列辅助函数便捷读取 URL 参数。

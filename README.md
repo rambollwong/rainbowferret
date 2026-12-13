@@ -32,7 +32,8 @@ http.Handler`. Use `Chain` to compose multiple middleware or attach them
   unknown path gets `404 Not Found`. Routes that share the same path structure
   may use different wildcard names across methods (e.g. `GET /u/{id}` and
   `POST /u/{name}`). Patterns registered through `Handle`/`HandleFunc` with a
-  method prefix also participate in 405 detection.
+  method prefix also participate in 405 detection. `NotFound`/`MethodNotAllowed`
+  handlers set on any group are shared by the whole tree; the last call wins.
 - **Param binding** — `Bind` automatically unmarshals JSON, XML, and form
   data into Go structs (similar to Gin's `ShouldBind`), while `PathParam` /
   `QueryParam` helpers provide easy access to URL parameters.

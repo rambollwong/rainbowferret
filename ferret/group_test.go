@@ -350,3 +350,100 @@ func TestHandleKeepsGroupPrefixSemantics(t *testing.T) {
 		t.Fatalf("expected 200 at /h, got %d", w.Code)
 	}
 }
+
+// TestSubGroupNotFoundShared verifies that a NotFound handler set on a
+// sub-group is visible from the root handler.
+//
+// TestSubGroupNotFoundShared 验证：在子分组设置的 NotFound 对根 handler 生效。
+func TestSubGroupNotFoundShared(t *testing.T) {
+	sm := http.NewServeMux()
+	root := NewRootGroup(sm)
+	child := root.Group("/c")
+	child.NotFound(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusTeapot)
+	})
+
+	w := httptest.NewRecorder()
+	root.Handler().ServeHTTP(w, httptest.NewRequest("GET", "/missing", nil))
+
+	if w.Code != http.StatusTeapot {
+		t.Fatalf("expected 418 from sub-group NotFound, got %d", w.Code)
+	}
+}
+
+// TestSubGroupMethodNotAllowedShared verifies that a MethodNotAllowed handler
+// set on a sub-group is visible from the root handler.
+//
+// TestSubGroupMethodNotAllowedShared 验证：在子分组设置的 MethodNotAllowed
+// 对根 handler 生效。
+func TestSubGroupMethodNotAllowedShared(t *testing.T) {
+	sm := http.NewServeMux()
+	root := NewRootGroup(sm)
+	root.Get("/only-get", func(w http.ResponseWriter, r *http.Request) {})
+	child := root.Group("/c")
+	child.MethodNotAllowed(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusTeapot)
+	})
+
+	w := httptest.NewRecorder()
+	root.Handler().ServeHTTP(w, httptest.NewRequest("POST", "/only-get", nil))
+
+	if w.Code != http.StatusTeapot {
+		t.Fatalf("expected 418 from sub-group MethodNotAllowed, got %d", w.Code)
+	}
+}
+
+// TestConcurrentSubGroupRegistrationAndDispatch verifies that sub-group route
+// registration can run concurrently with request dispatch. The route table is
+// shared by all groups, so it must be protected by a shared lock.
+//
+// TestConcurrentSubGroupRegistrationAndDispatch 验证：子分组注册可以与请求分发
+// 并发执行。路由表由所有分组共享，因此必须用共享锁保护。
+func TestConcurrentSubGroupRegistrationAndDispatch(t *testing.T) {
+	sm := http.NewServeMux()
+	root := NewRootGroup(sm)
+	root.Get("/r0", func(w http.ResponseWriter, r *http.Request) {})
+	child := root.Group("/c")
+	h := root.Handler()
+
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		for i := 0; i < 200; i++ {
+			child.Get(fmt.Sprintf("/r%d", i), func(w http.ResponseWriter, r *http.Request) {})
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		for i := 0; i < 2000; i++ {
+			h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("POST", "/r0", nil))
+		}
+	}()
+	wg.Wait()
+}
+
+// TestConcurrentGroupAndUse verifies that Use and Group can run concurrently.
+//
+// TestConcurrentGroupAndUse 验证：Use 与 Group 可以并发执行。
+func TestConcurrentGroupAndUse(t *testing.T) {
+	sm := http.NewServeMux()
+	root := NewRootGroup(sm)
+	mw := func(next http.Handler) http.Handler { return next }
+
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		for i := 0; i < 500; i++ {
+			root.Use(mw)
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		for i := 0; i < 500; i++ {
+			root.Group(fmt.Sprintf("/g%d", i))
+		}
+	}()
+	wg.Wait()
+}

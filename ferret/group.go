@@ -17,22 +17,36 @@ var _ Router = (*Group)(nil)
 // Group is an HTTP routing group that wraps http.ServeMux with middleware
 // chaining, sub-grouping, and automatic 404/405 distinction. It implements
 // the Router interface. Route registration, Use, NotFound and MethodNotAllowed
-// are safe to call concurrently with request serving.
+// are safe to call concurrently with request serving. The route table and the
+// 404/405 handlers are shared by every group in the tree.
 //
 // Group 是一个 HTTP 路由分组，基于 http.ServeMux 封装了中间件链、子分组、
 // 以及自动的 404/405 区分功能。它实现了 Router 接口。路由注册、Use、
-// NotFound 与 MethodNotAllowed 可以安全地与请求处理并发调用。
+// NotFound 与 MethodNotAllowed 可以安全地与请求处理并发调用。路由表与
+// 404/405 处理器由整个分组树共享。
 type Group struct {
-	sm          *http.ServeMux
-	tree        *http.ServeMux                 // path-only mux for 405 detection
-	routes      map[string]map[string]struct{} // path -> set of methods
+	state       *routeState
 	middlewares []Middleware
 	prefix      string
 
-	notFoundFn         http.HandlerFunc
-	methodNotAllowedFn http.HandlerFunc
+	mu sync.RWMutex
+}
+
+// routeState is the routing state shared by a root group and all of its
+// children. mu guards routes and the 404/405 handlers; the ServeMux values
+// are already safe for concurrent use.
+//
+// routeState 是根分组与所有子分组共享的路由状态。mu 保护 routes 与 404/405
+// 处理器；两个 ServeMux 本身是并发安全的。
+type routeState struct {
+	sm     *http.ServeMux
+	tree   *http.ServeMux
+	routes map[string]map[string]struct{}
 
 	mu sync.RWMutex
+
+	notFoundFn         http.HandlerFunc
+	methodNotAllowedFn http.HandlerFunc
 }
 
 // sentinel is a no-op handler registered on tree for path matching.
@@ -48,11 +62,12 @@ var sentinel http.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http
 // tree 和 routes 会被全新初始化，并通过 Group() 共享给所有子分组。
 func NewRootGroup(sm *http.ServeMux, middleware ...Middleware) *Group {
 	return &Group{
-		sm:          sm,
-		tree:        http.NewServeMux(),
-		routes:      make(map[string]map[string]struct{}),
-		middlewares: middleware,
-		prefix:      "",
+		state: &routeState{
+			sm:     sm,
+			tree:   http.NewServeMux(),
+			routes: make(map[string]map[string]struct{}),
+		},
+		middlewares: append([]Middleware(nil), middleware...),
 	}
 }
 
@@ -66,17 +81,17 @@ func NewRootGroup(sm *http.ServeMux, middleware ...Middleware) *Group {
 // 通过内部的 tree 和 routes 实现 404/405 区分。
 func (g *Group) Handler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, pattern := g.sm.Handler(r)
+		_, pattern := g.state.sm.Handler(r)
 		if pattern != "" {
-			g.sm.ServeHTTP(w, r)
+			g.state.sm.ServeHTTP(w, r)
 			return
 		}
 
 		// No match on main mux — check if the path itself is registered.
 		//
 		// 主 mux 未匹配——检查该路径本身是否已注册。
-		if _, treePattern := g.tree.Handler(r); treePattern != "" {
-			if h := g.methodNotAllowedHandler(); h != nil {
+		if _, treePattern := g.state.tree.Handler(r); treePattern != "" {
+			if h := g.state.methodNotAllowedHandler(); h != nil {
 				h.ServeHTTP(w, r)
 				return
 			}
@@ -84,7 +99,7 @@ func (g *Group) Handler() http.Handler {
 			return
 		}
 
-		if h := g.notFoundHandler(); h != nil {
+		if h := g.state.notFoundHandler(); h != nil {
 			h.ServeHTTP(w, r)
 			return
 		}
@@ -93,34 +108,40 @@ func (g *Group) Handler() http.Handler {
 }
 
 // Group creates a child group under the given path prefix. Child groups
-// inherit the parent's middleware and share the same ServeMux, tree, and
-// routes so that 404/405 detection works across the entire group tree.
-// Panics if prefix does not start with '/'.
+// inherit the parent's middleware and share the same ServeMux, tree, routes
+// and 404/405 handlers so that 404/405 detection works across the entire group
+// tree. Panics if prefix does not start with '/'.
 //
-// Group 在给定路径前缀下创建一个子分组。子分组继承父分组的中间件，
-// 并共享同一个 ServeMux、tree 和 routes，使 404/405 检测在整个分组树中生效。
-// 如果 prefix 不以 '/' 开头则会 panic。
+// Group 在给定路径前缀下创建一个子分组。子分组继承父分组的中间件，并共享
+// 同一个 ServeMux、tree、routes 以及 404/405 处理器，使 404/405 检测在整个
+// 分组树中生效。如果 prefix 不以 '/' 开头则会 panic。
 func (g *Group) Group(prefix string, middleware ...Middleware) *Group {
 	if !strings.HasPrefix(prefix, "/") {
 		panic(fmt.Sprintf("ferret: group prefix must begin with '/' in '%s'", prefix))
 	}
 	prefix = strings.TrimSuffix(prefix, "/")
 
-	mws := make([]Middleware, 0, len(g.middlewares)+len(middleware))
-	mws = append(mws, append(g.middlewares, middleware...)...)
+	g.mu.RLock()
+	parent := append([]Middleware(nil), g.middlewares...)
+	g.mu.RUnlock()
+
+	mws := make([]Middleware, 0, len(parent)+len(middleware))
+	mws = append(mws, parent...)
+	mws = append(mws, middleware...)
+
 	return &Group{
-		sm:          g.sm,
-		tree:        g.tree,
-		routes:      g.routes,
+		state:       g.state,
 		middlewares: mws,
 		prefix:      g.prefix + prefix,
 	}
 }
 
 // Use appends global middleware to the group. Middleware is executed in the
-// order it is added (first in, first executed).
+// order it is added (first in, first executed). Only routes registered after
+// the call are affected.
 //
 // Use 向分组追加全局中间件。中间件按添加顺序执行（先加入的先执行）。
+// 仅影响调用之后注册的路由。
 func (g *Group) Use(middleware ...Middleware) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -136,10 +157,14 @@ func (g *Group) Use(middleware ...Middleware) {
 // （如 "GET /foo"）。特定路由的中间件在全局链之后执行。带方法前缀的模式
 // 参与 405 检测；不带方法前缀的模式匹配所有方法。
 func (g *Group) Handle(pattern string, h http.Handler, middleware ...Middleware) {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	middlewareChain := Chain(append(g.middlewares, middleware...)...)
-	g.sm.Handle(pattern, middlewareChain(h))
+	g.mu.RLock()
+	base := append([]Middleware(nil), g.middlewares...)
+	g.mu.RUnlock()
+
+	middlewareChain := Chain(append(base, middleware...)...)
+	g.state.mu.Lock()
+	defer g.state.mu.Unlock()
+	g.state.sm.Handle(pattern, middlewareChain(h))
 	g.recordPattern(pattern)
 }
 
@@ -147,29 +172,34 @@ func (g *Group) Handle(pattern string, h http.Handler, middleware ...Middleware)
 //
 // HandleFunc 是 Handle 的 http.HandlerFunc 变体。
 func (g *Group) HandleFunc(pattern string, h http.HandlerFunc, middleware ...Middleware) {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	middlewareChain := Chain(append(g.middlewares, middleware...)...)
-	g.sm.Handle(pattern, middlewareChain(h))
+	g.mu.RLock()
+	base := append([]Middleware(nil), g.middlewares...)
+	g.mu.RUnlock()
+
+	middlewareChain := Chain(append(base, middleware...)...)
+	g.state.mu.Lock()
+	defer g.state.mu.Unlock()
+	g.state.sm.Handle(pattern, middlewareChain(h))
 	g.recordPattern(pattern)
 }
 
 // recordPattern records a method-qualified ServeMux pattern for 405 detection.
-// Patterns without a method prefix match every method and are ignored.
+// Patterns without a method prefix match every method and are ignored. The
+// caller must hold g.state.mu.
 //
 // recordPattern 记录带方法前缀的 ServeMux 模式，用于 405 检测。
-// 不带方法前缀的模式匹配所有方法，因此被忽略。
+// 不带方法前缀的模式匹配所有方法，因此被忽略。调用方必须持有 g.state.mu。
 func (g *Group) recordPattern(pattern string) {
 	method, path, ok := splitMethodPattern(pattern)
 	if !ok {
 		return
 	}
 	routeKey := canonicalPattern(path)
-	if _, exists := g.routes[routeKey]; !exists {
-		g.routes[routeKey] = make(map[string]struct{})
-		g.tree.Handle(routeKey, sentinel)
+	if _, exists := g.state.routes[routeKey]; !exists {
+		g.state.routes[routeKey] = make(map[string]struct{})
+		g.state.tree.Handle(routeKey, sentinel)
 	}
-	g.routes[routeKey][method] = struct{}{}
+	g.state.routes[routeKey][method] = struct{}{}
 }
 
 // splitMethodPattern splits a ServeMux pattern into method and path. It
@@ -268,26 +298,29 @@ func (g *Group) Trace(pattern string, handler http.HandlerFunc, mws ...Middlewar
 }
 
 // NotFound sets the handler called when no route matches the request path.
-// If not set, http.NotFound is used as the fallback.
+// If not set, http.NotFound is used as the fallback. The handler is shared by
+// the whole group tree; the last call wins.
 //
-// NotFound 设置当请求路径未匹配到任何路由时调用的处理器。
-// 若未设置，则使用 http.NotFound 作为兜底。
+// NotFound 设置当请求路径未匹配到任何路由时调用的处理器。若未设置，则使用
+// http.NotFound 作为兜底。处理器由整个分组树共享，最后一次设置生效。
 func (g *Group) NotFound(handler http.HandlerFunc) {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	g.notFoundFn = handler
+	g.state.mu.Lock()
+	defer g.state.mu.Unlock()
+	g.state.notFoundFn = handler
 }
 
 // MethodNotAllowed sets the handler called when the path matches a registered
 // route but the HTTP method is not allowed. If set, it takes precedence over
-// the default 405 response (which includes an Allow header).
+// the default 405 response (which includes an Allow header). The handler is
+// shared by the whole group tree; the last call wins.
 //
 // MethodNotAllowed 设置当路径匹配到已注册路由但 HTTP 方法不允许时调用的处理器。
-// 若设置，它将覆盖默认的 405 响应（默认响应会包含 Allow 头）。
+// 若设置，它将覆盖默认的 405 响应（默认响应会包含 Allow 头）。处理器由整个
+// 分组树共享，最后一次设置生效。
 func (g *Group) MethodNotAllowed(handler http.HandlerFunc) {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	g.methodNotAllowedFn = handler
+	g.state.mu.Lock()
+	defer g.state.mu.Unlock()
+	g.state.methodNotAllowedFn = handler
 }
 
 // handle registers a method+path handler on the group. It records the route
@@ -307,11 +340,14 @@ func (g *Group) handle(method, pattern string, handler http.HandlerFunc, mws ...
 	fullPath := g.prefix + pattern
 	fullPattern := method + " " + fullPath
 
-	g.mu.Lock()
-	defer g.mu.Unlock()
+	g.mu.RLock()
+	base := append([]Middleware(nil), g.middlewares...)
+	g.mu.RUnlock()
 
-	middlewareChain := Chain(append(g.middlewares, mws...)...)
-	g.sm.Handle(fullPattern, middlewareChain(handler))
+	middlewareChain := Chain(append(base, mws...)...)
+	g.state.mu.Lock()
+	defer g.state.mu.Unlock()
+	g.state.sm.Handle(fullPattern, middlewareChain(handler))
 
 	// Register on the path-only tree for 405 detection (once per path
 	// structure). Wildcard names are canonicalized so routes that differ only
@@ -322,11 +358,11 @@ func (g *Group) handle(method, pattern string, handler http.HandlerFunc, mws ...
 	// 通配符名会被规范化，因此仅通配符名不同的路由（如 /u/{id} 与
 	// /u/{name}）共用一个条目，不会在 tree 上冲突。
 	routeKey := canonicalPattern(fullPath)
-	if _, exists := g.routes[routeKey]; !exists {
-		g.routes[routeKey] = make(map[string]struct{})
-		g.tree.Handle(routeKey, sentinel)
+	if _, exists := g.state.routes[routeKey]; !exists {
+		g.state.routes[routeKey] = make(map[string]struct{})
+		g.state.tree.Handle(routeKey, sentinel)
 	}
-	g.routes[routeKey][method] = struct{}{}
+	g.state.routes[routeKey][method] = struct{}{}
 }
 
 // writeMethodNotAllowed writes a 405 Method Not Allowed response with an Allow
@@ -335,13 +371,13 @@ func (g *Group) handle(method, pattern string, handler http.HandlerFunc, mws ...
 // writeMethodNotAllowed 写入 405 Method Not Allowed 响应，
 // 并在 Allow 头中列出该路径模式已注册的所有方法。
 func (g *Group) writeMethodNotAllowed(w http.ResponseWriter, pattern string) {
-	g.mu.RLock()
-	methods := g.routes[pattern]
+	g.state.mu.RLock()
+	methods := g.state.routes[pattern]
 	allowed := make([]string, 0, len(methods))
 	for m := range methods {
 		allowed = append(allowed, m)
 	}
-	g.mu.RUnlock()
+	g.state.mu.RUnlock()
 
 	sort.Strings(allowed)
 	w.Header().Set("Allow", strings.Join(allowed, ", "))
@@ -353,10 +389,10 @@ func (g *Group) writeMethodNotAllowed(w http.ResponseWriter, pattern string) {
 //
 // methodNotAllowedHandler 返回自定义 405 处理器，未设置时返回 nil。
 // MethodNotAllowed 可能并发调用，因此这里获取读锁。
-func (g *Group) methodNotAllowedHandler() http.HandlerFunc {
-	g.mu.RLock()
-	defer g.mu.RUnlock()
-	return g.methodNotAllowedFn
+func (s *routeState) methodNotAllowedHandler() http.HandlerFunc {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.methodNotAllowedFn
 }
 
 // notFoundHandler returns the custom 404 handler, or nil when unset. It takes
@@ -364,10 +400,10 @@ func (g *Group) methodNotAllowedHandler() http.HandlerFunc {
 //
 // notFoundHandler 返回自定义 404 处理器，未设置时返回 nil。
 // NotFound 可能并发调用，因此这里获取读锁。
-func (g *Group) notFoundHandler() http.HandlerFunc {
-	g.mu.RLock()
-	defer g.mu.RUnlock()
-	return g.notFoundFn
+func (s *routeState) notFoundHandler() http.HandlerFunc {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.notFoundFn
 }
 
 // Static serves static files from a local directory. The pattern is
