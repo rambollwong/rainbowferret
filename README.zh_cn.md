@@ -5,6 +5,7 @@ RainbowFerret 是一个轻量级的 Go HTTP 框架，直接构建在 Go 1.22+ �
 中间件链、子分组嵌套、自动 404/405 区分、泛型业务处理器，以及一系列开箱即用的
 内置中间件——无需引入任何第三方路由库。
 
+[![CI](https://github.com/rambollwong/rainbowferret/actions/workflows/ci.yml/badge.svg)](https://github.com/rambollwong/rainbowferret/actions/workflows/ci.yml)
 [![Go Version](https://img.shields.io/badge/Go-1.22%2B-00ADD8?logo=go)](https://go.dev/)
 [![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
@@ -173,7 +174,7 @@ api.PostHandler("/users", CreateUserHandler{})
 | **Recoverer**       | `middleware.Recoverer`                            | 从 panic 中恢复，记录堆栈，返回 `500`（若 panic 值为 `*types.HTTPError` 则使用其状态码）。                           |
 | **Logger**          | `middleware.Logger()`                             | 记录每个请求的日志：方法、路径、状态码、耗时、响应体大小。可通过 `LoggerWithConfig(cfg)` 配置。                      |
 | **RequestID**       | `middleware.RequestID()`                          | 为每个请求确保唯一 ID。从 `X-Request-ID` 头读取（支持分布式追踪透传），或生成带主机名前缀的 ID。使用 `crypto/rand`。 |
-| **Timeout**         | `middleware.Timeout(d)`                           | 在指定时长后取消请求 context。若 handler 尚未响应则返回 `504 Gateway Timeout`。                                      |
+| **Timeout**         | `middleware.Timeout(d)`                           | 在独立 goroutine 中运行 handler 并缓冲响应；超时后丢弃未 Flush 的响应并返回 `504 Gateway Timeout`。超大或已流式写出的响应直接透传，不再被超时替换。 |
 | **ClientIP**        | `middleware.ClientIP()`                           | 从 `RemoteAddr` 解析客户端 IP，可开启 `TrustProxy` 支持代理头。                                                      |
 | **ContentType**     | `middleware.ContentType("application/json", ...)` | 拒绝 `Content-Type` 不在允许列表中的请求，返回 `415`。跳过无请求体的方法（GET、HEAD 等）。                           |
 | **ContentCharset**  | `middleware.ContentCharset("utf-8")`              | 拒绝 `Content-Type` 中 charset 参数不合规的请求。                                                                    |

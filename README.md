@@ -6,6 +6,7 @@ It brings middleware chaining, sub-group nesting, automatic 404/405 distinction,
 generic handlers, and a set of production-ready built-in middleware — all
 without pulling in a third-party router.
 
+[![CI](https://github.com/rambollwong/rainbowferret/actions/workflows/ci.yml/badge.svg)](https://github.com/rambollwong/rainbowferret/actions/workflows/ci.yml)
 [![Go Version](https://img.shields.io/badge/Go-1.22%2B-00ADD8?logo=go)](https://go.dev/)
 [![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
@@ -187,7 +188,7 @@ api.PostHandler("/users", CreateUserHandler{})
 | **Recoverer**       | `middleware.Recoverer`                            | Recovers from panics, logs the stack trace, and responds with `500` (or the code carried by `*types.HTTPError`).                                                    |
 | **Logger**          | `middleware.Logger()`                             | Logs every request: method, path, status, duration, body size. Configurable via `LoggerWithConfig(cfg)`.                                                            |
 | **RequestID**       | `middleware.RequestID()`                          | Ensures a unique request ID on every request. Reads from `X-Request-ID` header (for trace propagation) or generates one with a hostname prefix. Uses `crypto/rand`. |
-| **Timeout**         | `middleware.Timeout(d)`                           | Cancels the request context after the given duration. Sends `504 Gateway Timeout` if the handler hasn't responded.                                                  |
+| **Timeout**         | `middleware.Timeout(d)`                           | Runs the handler in its own goroutine and buffers the response; sends `504 Gateway Timeout` when the deadline fires. Oversized or flushed responses stream through and can no longer be replaced. |
 | **ClientIP**        | `middleware.ClientIP()`                           | Resolves the client IP from `RemoteAddr`, with optional proxy-header support (`TrustProxy`).                                                                        |
 | **ContentType**     | `middleware.ContentType("application/json", ...)` | Rejects requests whose `Content-Type` is not in the allowed list with `415`. Skips body-less methods (GET, HEAD, …).                                                |
 | **ContentCharset**  | `middleware.ContentCharset("utf-8")`              | Rejects requests with an unsupported charset parameter in `Content-Type`.                                                                                           |

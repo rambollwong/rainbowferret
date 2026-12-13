@@ -52,7 +52,7 @@ func Compress(level ...int) func(next http.Handler) http.Handler {
 				encoding:       enc,
 				level:          lvl,
 			}
-			defer cw.Close()
+			defer func() { _ = cw.Close() }()
 
 			next.ServeHTTP(cw, r)
 		})
@@ -126,9 +126,9 @@ func (cw *compressResponseWriter) Flush() {
 	if cw.buf == nil {
 		return
 	}
-	cw.buf.Flush()
+	_ = cw.buf.Flush()
 	if gw, ok := cw.writer.(*gzip.Writer); ok {
-		gw.Flush()
+		_ = gw.Flush()
 	}
 	if f, ok := cw.ResponseWriter.(http.Flusher); ok {
 		f.Flush()

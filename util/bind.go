@@ -116,7 +116,7 @@ func DecodeJSON(r *http.Request, v any) error {
 		return types.UnsupportedMediaType(fmt.Sprintf("unsupported media type: %q", mediaType))
 	}
 
-	defer r.Body.Close()
+	defer func() { _ = r.Body.Close() }()
 	if err := json.NewDecoder(r.Body).Decode(v); err != nil {
 		return fmt.Errorf("decode json: %w", err)
 	}
@@ -139,7 +139,7 @@ func DecodeXML(r *http.Request, v any) error {
 		return types.UnsupportedMediaType(fmt.Sprintf("unsupported media type: %q", mediaType))
 	}
 
-	defer r.Body.Close()
+	defer func() { _ = r.Body.Close() }()
 	if err := xml.NewDecoder(r.Body).Decode(v); err != nil {
 		return fmt.Errorf("decode xml: %w", err)
 	}
@@ -196,7 +196,7 @@ func mediaTypeOf(r *http.Request) string {
 //
 // parseForm 根据媒体类型解析请求体。
 func parseForm(r *http.Request, mediaType string) error {
-	defer r.Body.Close()
+	defer func() { _ = r.Body.Close() }()
 	if strings.EqualFold(mediaType, "multipart/form-data") {
 		if err := r.ParseMultipartForm(32 << 20); err != nil {
 			return fmt.Errorf("parse multipart form: %w", err)

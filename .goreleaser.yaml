@@ -1,0 +1,31 @@
+version: 2
+
+# This module is a library: it has no main package to build, so GoReleaser is
+# used only to generate the changelog and create the GitHub Release.
+#
+# 本模块是一个库，没有可构建的 main 包；GoReleaser 仅用于生成 changelog
+# 并创建 GitHub Release。
+builds:
+  - skip: true
+
+before:
+  hooks:
+    - go vet ./...
+    - go test ./...
+
+checksum:
+  disable: true
+
+changelog:
+  use: github
+  sort: asc
+  filters:
+    exclude:
+      - '^docs:'
+      - '^test:'
+      - '^chore:'
+      - '^ci:'
+      - '^style:'
+
+release:
+  prerelease: auto

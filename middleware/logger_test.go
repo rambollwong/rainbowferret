@@ -12,7 +12,7 @@ func TestLogger(t *testing.T) {
 	var buf strings.Builder
 	mw := LoggerWithConfig(LoggerConfig{
 		Logf: func(format string, args ...any) {
-			buf.WriteString(fmt.Sprintf(format, args...))
+			fmt.Fprintf(&buf, format, args...)
 			buf.WriteString("\n")
 		},
 	})

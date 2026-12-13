@@ -16,7 +16,7 @@ func IsNil[T any](v T) bool {
 	}
 	rv := reflect.ValueOf(iface)
 	switch rv.Kind() {
-	case reflect.Ptr, reflect.Interface, reflect.Slice,
+	case reflect.Pointer, reflect.Interface, reflect.Slice,
 		reflect.Map, reflect.Chan, reflect.Func:
 		return rv.IsNil()
 	}

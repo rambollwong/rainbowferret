@@ -1,0 +1,12 @@
+version: "2"
+
+linters:
+  default: standard
+  exclusions:
+    rules:
+      # Test helpers frequently ignore response-writer errors by design.
+      #
+      # 测试辅助代码通常会刻意忽略 ResponseWriter 的错误。
+      - path: _test\.go
+        linters:
+          - errcheck
