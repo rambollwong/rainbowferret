@@ -149,23 +149,27 @@ func (g *Group) Use(middleware ...Middleware) {
 }
 
 // Handle registers an http.Handler for the given pattern. The pattern may
-// include an optional HTTP method prefix (e.g. "GET /foo"). Route-specific
-// middleware runs after the global chain. Patterns with a method prefix
-// participate in 405 detection; patterns without one match every method.
+// include an optional HTTP method prefix (e.g. "GET /foo") and is prefixed
+// with the group's path prefix, like Get/Post. Route-specific middleware runs
+// after the global chain. Patterns with a method prefix participate in 405
+// detection; patterns without one match every method. Host patterns are
+// registered unchanged.
 //
 // Handle 为指定模式注册一个 http.Handler。模式可包含可选的 HTTP 方法前缀
-// （如 "GET /foo"）。特定路由的中间件在全局链之后执行。带方法前缀的模式
-// 参与 405 检测；不带方法前缀的模式匹配所有方法。
+// （如 "GET /foo"），并会像 Get/Post 一样加上分组路径前缀。特定路由的中间件
+// 在全局链之后执行。带方法前缀的模式参与 405 检测；不带方法前缀的模式匹配
+// 所有方法。host 模式原样注册。
 func (g *Group) Handle(pattern string, h http.Handler, middleware ...Middleware) {
 	g.mu.RLock()
 	base := append([]Middleware(nil), g.middlewares...)
 	g.mu.RUnlock()
 
+	fullPattern := g.fullPattern(pattern)
 	middlewareChain := Chain(append(base, middleware...)...)
 	g.state.mu.Lock()
 	defer g.state.mu.Unlock()
-	g.state.sm.Handle(pattern, middlewareChain(h))
-	g.recordPattern(pattern)
+	g.state.sm.Handle(fullPattern, middlewareChain(h))
+	g.recordPattern(fullPattern)
 }
 
 // HandleFunc is the http.HandlerFunc variant of Handle.
@@ -176,11 +180,12 @@ func (g *Group) HandleFunc(pattern string, h http.HandlerFunc, middleware ...Mid
 	base := append([]Middleware(nil), g.middlewares...)
 	g.mu.RUnlock()
 
+	fullPattern := g.fullPattern(pattern)
 	middlewareChain := Chain(append(base, middleware...)...)
 	g.state.mu.Lock()
 	defer g.state.mu.Unlock()
-	g.state.sm.Handle(pattern, middlewareChain(h))
-	g.recordPattern(pattern)
+	g.state.sm.Handle(fullPattern, middlewareChain(h))
+	g.recordPattern(fullPattern)
 }
 
 // recordPattern records a method-qualified ServeMux pattern for 405 detection.
@@ -218,6 +223,22 @@ func splitMethodPattern(pattern string) (method, path string, ok bool) {
 		return "", "", false
 	}
 	return method, path, true
+}
+
+// fullPattern applies the group's path prefix to a Handle/HandleFunc pattern.
+// Method-prefixed and plain path patterns are supported; host patterns and
+// other forms are registered unchanged.
+//
+// fullPattern 为 Handle/HandleFunc 的模式应用分组路径前缀。支持带方法前缀的
+// 模式和普通路径模式；host 模式等其他形式原样注册。
+func (g *Group) fullPattern(pattern string) string {
+	if method, path, ok := splitMethodPattern(pattern); ok {
+		return method + " " + g.prefix + path
+	}
+	if strings.HasPrefix(pattern, "/") {
+		return g.prefix + pattern
+	}
+	return pattern
 }
 
 // Method registers an http.Handler for the given HTTP method and path pattern.

@@ -25,8 +25,9 @@ RainbowFerret 是一个轻量级的 Go HTTP 框架，直接构建在 Go 1.22+ �
   方法发起的请求返回 `405 Method Not Allowed`（含 `Allow` 头）；真正未知的路径
   返回 `404 Not Found`。同一路径结构在不同方法下可以使用不同的通配符名
   （如 `GET /u/{id}` 与 `POST /u/{name}`）。通过 `Handle`/`HandleFunc` 注册且
-  带方法前缀的模式也参与 405 检测。任意分组设置的 `NotFound`/`MethodNotAllowed`
-  由整个分组树共享，最后一次设置生效。
+  带方法前缀的模式也参与 405 检测；`Handle`/`HandleFunc` 会像 `Get`/`Post` 一样
+  应用分组前缀。任意分组设置的 `NotFound`/`MethodNotAllowed` 由整个分组树共享，
+  最后一次设置生效。
 - **参数绑定** — `Bind` 根据 `Content-Type` 自动将 JSON、XML 和表单数据
   反序列化为 Go 结构体（类似 Gin 的 `ShouldBind`）；`PathParam` / `QueryParam`
   系列辅助函数便捷读取 URL 参数。
@@ -179,14 +180,17 @@ api.PostHandler("/users", CreateUserHandler{})
 | **Recoverer**       | `middleware.Recoverer`                            | 从 panic 中恢复，记录堆栈，返回 `500`（若 panic 值为 `*httperr.HTTPError` 则使用其状态码）。                           |
 | **BaseAuth**        | `middleware.BaseAuth(cfg)`                        | 通过 `Authorization` 方案或 API key 头鉴权；仅当设置 `APIKeyHeader` 时启用 API key 回退。                              |
 | **ErrorHandler**    | `middleware.ErrorHandler(h)`                      | 为 `handler.HandleT` 注入内部错误上报器；客户端仍收到脱敏后的 `500` 响应。                                                |
-| **Logger**          | `middleware.Logger()`                             | 记录每个请求的日志：方法、路径、状态码、耗时、响应体大小。可通过 `LoggerWithConfig(cfg)` 配置；`OnLog` 接收结构化 `LogEntry`。 |
+| **Logger**          | `middleware.Logger()`                             | 记录每个请求的日志：方法、路径、状态码、耗时、响应体大小。`LoggerWithConfig` 支持 `OnLog`、`SlowThreshold` 与 `SampleRate`。 |
 | **RequestID**       | `middleware.RequestID()`                          | 为每个请求确保唯一 ID。客户端传入的 ID 仅在 1-128 个可见 ASCII 字符时复用，否则生成带主机名前缀的新 ID。 |
 | **Timeout**         | `middleware.Timeout(d)`                           | 在独立 goroutine 中运行 handler 并缓冲响应；超时后丢弃未 Flush 的响应并返回 `504 Gateway Timeout`。超大或已流式写出的响应直接透传，不再被超时替换。 |
+| **CORS**            | `middleware.CORS(cfg)`                            | 设置 CORS 头并处理预检请求；`AllowedOrigins` 为空表示 `*`。                                                          |
+| **RateLimit**       | `middleware.RateLimit(cfg)`                       | 按 key（默认客户端 IP）执行令牌桶限流；超限返回 `429` 与 `Retry-After`。                                             |
+| **Tracing**         | `middleware.Tracing(t)`                           | 通过用户提供的 `Tracer` 启动/结束追踪 span，结束回调收到 `LogEntry`。                                                |
 | **ClientIP**        | `middleware.ClientIP()`                           | 从 `RemoteAddr` 解析客户端 IP，可开启 `TrustProxy` 支持代理头。                                                      |
 | **ContentType**     | `middleware.ContentType("application/json", ...)` | 拒绝 `Content-Type` 不在允许列表中的请求，返回 `415`。跳过无请求体的方法（GET、HEAD 等）。                           |
 | **ContentCharset**  | `middleware.ContentCharset("utf-8")`              | 拒绝 `Content-Type` 中 charset 参数不合规的请求。                                                                    |
 | **ContentEncoding** | `middleware.ContentEncoding("identity")`          | 拒绝 `Content-Encoding` 头不合规的请求。                                                                             |
-| **Compress**        | `middleware.Compress(level ...)`                  | 按 `Accept-Encoding` 的 q 值选择 gzip 或 deflate 压缩响应体；204/304 响应不压缩。                                   |
+| **Compress**        | `middleware.Compress(level ...)`                  | 按 `Accept-Encoding` 的 q 值选择 gzip 或 deflate 压缩响应体；204/304 响应不压缩。客户端拒绝 identity 且没有可接受的编码时，回退为不压缩。 |
 
 所有中间件均遵循标准的 `func(http.Handler) http.Handler` 签名，可通过
 `ferret.Chain` 自由组合。
@@ -235,6 +239,8 @@ func (u *User) DecodeParam(r *http.Request) error {
 | 子分组与中间件             | `go run _examples/sub-group/main.go`    |
 | 中间件组合                 | `go run _examples/middleware/main.go`   |
 | REST API（使用泛型处理器） | `go run _examples/rest-api/main.go`     |
+| 优雅关闭                   | `go run _examples/graceful-shutdown/main.go` |
+| 日志、慢请求与追踪         | `go run _examples/observability/main.go` |
 
 **hello-world** 示例展示了最简用法：一个根分组配两条 GET 路由，使用标准
 `http.HandlerFunc` 处理器。

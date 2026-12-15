@@ -331,12 +331,11 @@ func TestHandleWithoutMethodMatchesAllMethods(t *testing.T) {
 	}
 }
 
-// TestHandleKeepsGroupPrefixSemantics documents that Handle does not apply the
-// group prefix; only the 405 bookkeeping changed.
+// TestHandleAppliesGroupPrefix verifies that Handle applies the group's path
+// prefix, like Get/Post.
 //
-// TestHandleKeepsGroupPrefixSemantics 说明 Handle 不应用分组前缀；本次只改变
-// 405 记录逻辑。
-func TestHandleKeepsGroupPrefixSemantics(t *testing.T) {
+// TestHandleAppliesGroupPrefix 验证：Handle 会像 Get/Post 一样应用分组路径前缀。
+func TestHandleAppliesGroupPrefix(t *testing.T) {
 	sm := http.NewServeMux()
 	root := NewRootGroup(sm)
 	api := root.Group("/api")
@@ -345,9 +344,21 @@ func TestHandleKeepsGroupPrefixSemantics(t *testing.T) {
 	}))
 
 	w := httptest.NewRecorder()
-	root.Handler().ServeHTTP(w, httptest.NewRequest("GET", "/h", nil))
+	root.Handler().ServeHTTP(w, httptest.NewRequest("GET", "/api/h", nil))
 	if w.Code != http.StatusOK {
-		t.Fatalf("expected 200 at /h, got %d", w.Code)
+		t.Fatalf("expected 200 at /api/h, got %d", w.Code)
+	}
+
+	w2 := httptest.NewRecorder()
+	root.Handler().ServeHTTP(w2, httptest.NewRequest("GET", "/h", nil))
+	if w2.Code != http.StatusNotFound {
+		t.Fatalf("expected 404 at /h, got %d", w2.Code)
+	}
+
+	w3 := httptest.NewRecorder()
+	root.Handler().ServeHTTP(w3, httptest.NewRequest("POST", "/api/h", nil))
+	if w3.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("expected 405 at /api/h, got %d", w3.Code)
 	}
 }
 

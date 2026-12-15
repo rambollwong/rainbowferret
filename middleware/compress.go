@@ -79,11 +79,11 @@ func negotiateEncoding(ae string) string {
 		enc := strings.ToLower(strings.TrimSpace(fields[0]))
 		q := 1.0
 		for _, param := range fields[1:] {
-			param = strings.TrimSpace(param)
-			if len(param) < 2 || !strings.EqualFold(param[:2], "q=") {
+			key, value, found := strings.Cut(param, "=")
+			if !found || !strings.EqualFold(strings.TrimSpace(key), "q") {
 				continue
 			}
-			v, err := strconv.ParseFloat(strings.TrimSpace(param[2:]), 64)
+			v, err := strconv.ParseFloat(strings.TrimSpace(value), 64)
 			if err != nil {
 				v = 0
 			}

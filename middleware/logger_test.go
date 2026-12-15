@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestLogger(t *testing.T) {
@@ -57,5 +58,52 @@ func TestLoggerOnLog(t *testing.T) {
 	}
 	if got.RequestID == "" {
 		t.Fatal("expected request ID in entry")
+	}
+}
+
+func TestLoggerStatusDefault(t *testing.T) {
+	var got LogEntry
+	mw := LoggerWithConfig(LoggerConfig{
+		OnLog: func(e LogEntry) { got = e },
+	})
+	h := mw(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+
+	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/", nil))
+
+	if got.Status != http.StatusOK {
+		t.Fatalf("expected default status 200, got %d", got.Status)
+	}
+}
+
+func TestLoggerSlow(t *testing.T) {
+	var got LogEntry
+	mw := LoggerWithConfig(LoggerConfig{
+		SlowThreshold: time.Millisecond,
+		OnLog:         func(e LogEntry) { got = e },
+	})
+	h := mw(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		time.Sleep(5 * time.Millisecond)
+	}))
+
+	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/", nil))
+
+	if !got.Slow {
+		t.Fatalf("expected slow entry, got %+v", got)
+	}
+}
+
+func TestLoggerSampleRateAll(t *testing.T) {
+	count := 0
+	mw := LoggerWithConfig(LoggerConfig{
+		SampleRate: 2,
+		OnLog:      func(LogEntry) { count++ },
+	})
+	h := mw(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+
+	for i := 0; i < 10; i++ {
+		h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/", nil))
+	}
+	if count != 10 {
+		t.Fatalf("expected all requests logged, got %d", count)
 	}
 }

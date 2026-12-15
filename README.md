@@ -32,8 +32,9 @@ http.Handler`. Use `Chain` to compose multiple middleware or attach them
   unknown path gets `404 Not Found`. Routes that share the same path structure
   may use different wildcard names across methods (e.g. `GET /u/{id}` and
   `POST /u/{name}`). Patterns registered through `Handle`/`HandleFunc` with a
-  method prefix also participate in 405 detection. `NotFound`/`MethodNotAllowed`
-  handlers set on any group are shared by the whole tree; the last call wins.
+  method prefix also participate in 405 detection; `Handle`/`HandleFunc` apply
+  the group prefix like `Get`/`Post`. `NotFound`/`MethodNotAllowed` handlers set
+  on any group are shared by the whole tree; the last call wins.
 - **Param binding** — `Bind` automatically unmarshals JSON, XML, and form
   data into Go structs (similar to Gin's `ShouldBind`), while `PathParam` /
   `QueryParam` helpers provide easy access to URL parameters.
@@ -194,14 +195,17 @@ api.PostHandler("/users", CreateUserHandler{})
 | **Recoverer**       | `middleware.Recoverer`                            | Recovers from panics, logs the stack trace, and responds with `500` (or the code carried by `*httperr.HTTPError`).                                                    |
 | **BaseAuth**        | `middleware.BaseAuth(cfg)`                        | Authenticates requests via `Authorization` schemes or an API key header. API key fallback is disabled unless `APIKeyHeader` is set.                                  |
 | **ErrorHandler**    | `middleware.ErrorHandler(h)`                      | Injects an internal-error reporter for `handler.HandleT`; clients still receive the masked `500` response.                                                                |
-| **Logger**          | `middleware.Logger()`                             | Logs every request: method, path, status, duration, body size. Configurable via `LoggerWithConfig(cfg)`; `OnLog` receives a structured `LogEntry`.                    |
+| **Logger**          | `middleware.Logger()`                             | Logs every request: method, path, status, duration, body size. `LoggerWithConfig` supports `OnLog`, `SlowThreshold` and `SampleRate`.                                  |
 | **RequestID**       | `middleware.RequestID()`                          | Ensures a unique request ID on every request. Reuses a client-supplied ID only when it is 1-128 visible ASCII characters; otherwise generates one with a hostname prefix. |
 | **Timeout**         | `middleware.Timeout(d)`                           | Runs the handler in its own goroutine and buffers the response; sends `504 Gateway Timeout` when the deadline fires. Oversized or flushed responses stream through and can no longer be replaced. |
+| **CORS**            | `middleware.CORS(cfg)`                            | Applies CORS headers and answers preflight requests; an empty `AllowedOrigins` means `*`.                                                                            |
+| **RateLimit**       | `middleware.RateLimit(cfg)`                       | Token-bucket rate limiting per key (default: client IP); over-limit requests get `429` with `Retry-After`.                                                          |
+| **Tracing**         | `middleware.Tracing(t)`                           | Starts and ends a trace span through a user-provided `Tracer`; the end callback receives a `LogEntry`.                                                              |
 | **ClientIP**        | `middleware.ClientIP()`                           | Resolves the client IP from `RemoteAddr`, with optional proxy-header support (`TrustProxy`).                                                                        |
 | **ContentType**     | `middleware.ContentType("application/json", ...)` | Rejects requests whose `Content-Type` is not in the allowed list with `415`. Skips body-less methods (GET, HEAD, …).                                                |
 | **ContentCharset**  | `middleware.ContentCharset("utf-8")`              | Rejects requests with an unsupported charset parameter in `Content-Type`.                                                                                           |
 | **ContentEncoding** | `middleware.ContentEncoding("identity")`          | Rejects requests with an unsupported `Content-Encoding` header.                                                                                                     |
-| **Compress**        | `middleware.Compress(level ...)`                  | Compresses response bodies with gzip or deflate, choosing the highest q-value from `Accept-Encoding`. 204/304 responses are not compressed.                           |
+| **Compress**        | `middleware.Compress(level ...)`                  | Compresses response bodies with gzip or deflate, choosing the highest q-value from `Accept-Encoding`. 204/304 responses are not compressed. If identity is rejected and no supported encoding is acceptable, the response is sent uncompressed. |
 
 All middleware follow the standard `func(http.Handler) http.Handler` signature
 and can be combined freely with `ferret.Chain`.
@@ -250,6 +254,8 @@ Detection is at the target-type level: implementing an interface fully takes ove
 | Sub-groups & middleware        | `go run _examples/sub-group/main.go`    |
 | Middleware combo               | `go run _examples/middleware/main.go`   |
 | REST API with generic handlers | `go run _examples/rest-api/main.go`     |
+| Graceful shutdown              | `go run _examples/graceful-shutdown/main.go` |
+| Logging, slow requests & tracing | `go run _examples/observability/main.go` |
 
 The **hello-world** example shows minimal usage: a root group with two GET
 routes and standard `http.HandlerFunc` handlers.

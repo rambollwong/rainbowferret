@@ -173,3 +173,50 @@ func TestCompressVary(t *testing.T) {
 		t.Fatalf("expected Vary: Accept-Encoding, got %q", w.Header().Get("Vary"))
 	}
 }
+
+// TestCompressQSpaces verifies that q parameters with spaces are parsed
+// correctly.
+//
+// TestCompressQSpaces 验证：带空格的 q 参数能被正确解析。
+func TestCompressQSpaces(t *testing.T) {
+	mw := Compress()
+	h := mw(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte("plain"))
+	}))
+
+	r := httptest.NewRequest("GET", "/", nil)
+	r.Header.Set("Accept-Encoding", "gzip; q = 0")
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+
+	if ce := w.Header().Get("Content-Encoding"); ce != "" {
+		t.Fatalf("expected no Content-Encoding, got %q", ce)
+	}
+	if got := w.Body.String(); got != "plain" {
+		t.Fatalf("expected plain body, got %q", got)
+	}
+}
+
+// TestCompressIdentityQZeroFallsBack verifies the documented fallback when
+// the client rejects identity and no supported encoding is acceptable.
+//
+// TestCompressIdentityQZeroFallsBack 验证：客户端拒绝 identity 且没有可接受的
+// 支持编码时，按文档回退为不压缩。
+func TestCompressIdentityQZeroFallsBack(t *testing.T) {
+	mw := Compress()
+	h := mw(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte("plain"))
+	}))
+
+	r := httptest.NewRequest("GET", "/", nil)
+	r.Header.Set("Accept-Encoding", "identity;q=0")
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+
+	if ce := w.Header().Get("Content-Encoding"); ce != "" {
+		t.Fatalf("expected no Content-Encoding, got %q", ce)
+	}
+	if got := w.Body.String(); got != "plain" {
+		t.Fatalf("expected plain body, got %q", got)
+	}
+}

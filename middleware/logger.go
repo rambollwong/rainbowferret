@@ -2,6 +2,7 @@ package middleware
 
 import (
 	"log"
+	"math/rand/v2"
 	"net/http"
 	"time"
 )
@@ -62,6 +63,7 @@ type LogEntry struct {
 	Bytes     int
 	RequestID string
 	ClientIP  string
+	Slow      bool
 }
 
 // LoggerConfig holds the configuration for the Logger middleware.
@@ -80,6 +82,21 @@ type LoggerConfig struct {
 	//
 	// OnLog 为每个请求接收结构化记录。设置后优先于 Logf。
 	OnLog func(LogEntry)
+
+	// SlowThreshold marks requests at or above this duration as slow in
+	// LogEntry.Slow. Zero disables the marker.
+	//
+	// SlowThreshold 将耗时达到或超过该值的请求标记为慢请求（LogEntry.Slow）。
+	// 零值禁用。
+	SlowThreshold time.Duration
+
+	// SampleRate samples access-log emission. Values <= 0 or >= 1 log every
+	// request; values in (0, 1) log probabilistically. Sampling affects only
+	// logging; the request always runs.
+	//
+	// SampleRate 控制访问日志采样。<= 0 或 >= 1 时记录所有请求；
+	// (0, 1) 之间按概率记录。采样只影响日志，请求始终执行。
+	SampleRate float64
 }
 
 // LoggerWithConfig returns a Logger middleware configured with cfg.
@@ -92,23 +109,50 @@ func LoggerWithConfig(cfg LoggerConfig) func(next http.Handler) http.Handler {
 	}
 	onLog := cfg.OnLog
 
+	sampleRate := cfg.SampleRate
+	if sampleRate <= 0 || sampleRate >= 1 {
+		sampleRate = 1
+	}
+	slowThreshold := cfg.SlowThreshold
+
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if sampleRate < 1 && rand.Float64() >= sampleRate {
+				next.ServeHTTP(w, r)
+				return
+			}
+
 			start := time.Now()
 			rw := &responseWriter{ResponseWriter: w}
 			next.ServeHTTP(rw, r)
 
+			status := rw.status
+			if status == 0 {
+				status = http.StatusOK
+			}
+			duration := time.Since(start).Truncate(time.Microsecond)
 			entry := LogEntry{
 				Method:    r.Method,
 				Path:      r.URL.RequestURI(),
-				Status:    rw.status,
-				Duration:  time.Since(start).Truncate(time.Microsecond),
+				Status:    status,
+				Duration:  duration,
 				Bytes:     rw.size,
 				RequestID: GetRequestID(r.Context()),
 				ClientIP:  GetClientIP(r.Context()),
+				Slow:      slowThreshold > 0 && duration >= slowThreshold,
 			}
 			if onLog != nil {
 				onLog(entry)
+				return
+			}
+			if entry.Slow {
+				logf("%s %s %d %v %dB slow",
+					entry.Method,
+					entry.Path,
+					entry.Status,
+					entry.Duration,
+					entry.Bytes,
+				)
 				return
 			}
 			logf("%s %s %d %v %dB",
