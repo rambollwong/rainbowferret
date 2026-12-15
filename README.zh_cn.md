@@ -147,18 +147,15 @@ type Middleware func(next http.Handler) http.Handler
 
 ### 泛型处理器
 
-泛型处理器类型使用分离的请求（T）与响应（R）类型参数，本身只需要 Go 1.18+；
+泛型处理器函数类型使用分离的请求（T）与响应（R）类型参数，本身只需要 Go 1.18+；
 框架整体要求 Go 1.22+：
 
 ```go
-type Handler[T, R any] interface {
-    Handle(ctx context.Context, req T) (res R, err error)
-}
 type HandlerFunc[T, R any] func(ctx context.Context, req T) (res R, err error)
 ```
 
-它们封装了 **解码 → 处理 → 编码** 三步流程：框架将请求体解码为 `T`，调用你的
-处理器，最后将结果以 JSON 写入响应。nil 结果产生 `204 No Content`（通过
+处理器函数封装了 **解码 → 处理 → 编码** 三步流程：框架将请求体解码为 `T`，
+调用处理器，最后将结果以 JSON 写入响应。nil 结果产生 `204 No Content`（通过
 `handler.IsNil` 检测）。
 
 注册有两种形式：
@@ -169,8 +166,8 @@ ferret.GetHandler(api, "/users/{id}", getUser)     // func(ctx, struct{}) (UserR
 ferret.PostHandler(api, "/users", createUser)
 
 // *Group 上的方法式调用 — 仅 Go 1.27+（使用泛型方法）。
-api.GetHandler("/users/{id}", GetUserHandler{})    // 实现 handler.Handler[T, R]
-api.PostHandler("/users", CreateUserHandler{})
+api.GetHandler("/users/{id}", getUser)             // 接收 handler.HandlerFunc[T, R]
+api.PostHandler("/users", createUser)
 ```
 
 ## 内置中间件
@@ -210,7 +207,7 @@ api.PostHandler("/users", CreateUserHandler{})
 | `handler` | `HandleT(handlerFn)` | 将 `HandlerFunc[T, R]` 包装为 `http.HandlerFunc`。 |
 | `handler` | `IsNil(v)` | 判断是否为 nil，包括带类型 nil（指针、slice、map、chan、func、interface）。 |
 | `handler` | `WithErrorHandler / ErrorHandlerFrom / DefaultErrorHandler` | 注入并使用 `HandleT` 的内部错误上报器。 |
-| `handler` | `Handler[T, R]` / `HandlerFunc[T, R]` | 泛型处理器接口与函数类型，请求/响应类型分离。 |
+| `handler` | `HandlerFunc[T, R]` | 泛型处理器函数类型，请求/响应类型分离。 |
 | `httperr` | `HTTPError` | 携带 HTTP 状态码的标准错误类型。 |
 | `httperr` | `BadRequest / NotFound / Internal / …` | 常用 `HTTPError` 的工厂函数。 |
 

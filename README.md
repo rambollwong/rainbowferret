@@ -162,17 +162,14 @@ call, and a sub-group snapshots its parent's middleware when it is created. Use
 
 ### Generic handlers
 
-The generic handler types use separate request (T) and response (R) type
-parameters and only need Go 1.18+; the framework itself requires Go 1.22+:
+The generic handler function type uses separate request (T) and response (R)
+type parameters and only needs Go 1.18+; the framework itself requires Go 1.22+:
 
 ```go
-type Handler[T, R any] interface {
-    Handle(ctx context.Context, req T) (res R, err error)
-}
 type HandlerFunc[T, R any] func(ctx context.Context, req T) (res R, err error)
 ```
 
-They encapsulate a three-step flow: **decode → handle → encode**. The framework
+It encapsulates a three-step flow: **decode → handle → encode**. The framework
 decodes the request body into `T`, calls your handler, and writes the result as
 JSON. A nil result produces `204 No Content` (detected via `handler.IsNil`).
 
@@ -184,8 +181,8 @@ ferret.GetHandler(api, "/users/{id}", getUser)     // func(ctx, struct{}) (UserR
 ferret.PostHandler(api, "/users", createUser)
 
 // Method-style on *Group — Go 1.27+ only (uses generic methods).
-api.GetHandler("/users/{id}", GetUserHandler{})    // implements handler.Handler[T, R]
-api.PostHandler("/users", CreateUserHandler{})
+api.GetHandler("/users/{id}", getUser)             // accepts handler.HandlerFunc[T, R]
+api.PostHandler("/users", createUser)
 ```
 
 ## Built-in Middleware
@@ -225,7 +222,7 @@ and can be combined freely with `ferret.Chain`.
 | `handler`  | `HandleT(handlerFn)` | Wraps a `HandlerFunc[T, R]` into an `http.HandlerFunc`. |
 | `handler`  | `IsNil(v)` | Reports whether `v` is nil, including typed nils (pointer, slice, map, chan, func, interface). |
 | `handler`  | `WithErrorHandler / ErrorHandlerFrom / DefaultErrorHandler` | Inject and use the internal-error reporter for `HandleT`. |
-| `handler`  | `Handler[T, R]` / `HandlerFunc[T, R]` | Generic handler interface and function type with separate request/response types. |
+| `handler`  | `HandlerFunc[T, R]` | Generic handler function type with separate request/response types. |
 | `httperr`  | `HTTPError` | A standard error carrying an HTTP status code. |
 | `httperr`  | `BadRequest / NotFound / Internal / …` | Factory functions for common `HTTPError` status codes. |
 

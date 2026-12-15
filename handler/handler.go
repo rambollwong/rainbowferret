@@ -1,33 +1,17 @@
-// Package handler defines typed request/response handlers, the HandleT
-// adapter, nil detection helpers and the internal-error reporting hook.
+// Package handler defines typed request/response handler functions, the
+// HandleT adapter, nil detection helpers and the internal-error reporting hook.
 //
-// Package handler 定义类型化请求/响应处理器、HandleT 适配器、nil 判断辅助
+// Package handler 定义类型化请求/响应处理器函数、HandleT 适配器、nil 判断辅助
 // 以及内部错误上报钩子。
 package handler
 
-import (
-	"context"
-)
+import "context"
 
-// Handler is the interface for generic request/response handlers with
+// HandlerFunc is the function type for generic request/response handlers with
 // separate request (T) and response (R) type parameters.
 //
-// Handler 是泛型请求/响应处理器的接口，请求（T）与响应（R）类型参数分离。
-type Handler[T, R any] interface {
-	Handle(ctx context.Context, req T) (res R, err error)
-}
-
-// HandlerFunc is the function variant of Handler.
-//
-// HandlerFunc 是 Handler 的函数变体。
+// HandlerFunc 是泛型请求/响应处理器函数类型，请求（T）与响应（R）类型参数分离。
 type HandlerFunc[T, R any] func(ctx context.Context, req T) (res R, err error)
-
-// Handle implements the Handler interface by calling the underlying function.
-//
-// Handle 通过调用底层函数实现 Handler 接口。
-func (f HandlerFunc[T, R]) Handle(ctx context.Context, req T) (res R, err error) {
-	return f(ctx, req)
-}
 
 // SuccessStatuser is implemented by response types that want to control the
 // success HTTP status code written by HandleT. When the response implements
