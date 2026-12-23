@@ -73,8 +73,8 @@ func main() {
 ### 子分组
 
 ```go
-root := ferret.NewRootGroup(sm, middleware.Logger())
-api  := root.Group("/api", middleware.Timeout(5*time.Second))
+root := ferret.NewRootGroup(sm, ferret.WithMiddleware(middleware.Logger()))
+api  := root.Group("/api", ferret.WithMiddleware(middleware.Timeout(5*time.Second)))
 v1   := api.Group("/v1")
 
 v1.Get("/users", func(w http.ResponseWriter, r *http.Request) {
@@ -128,8 +128,10 @@ root.StaticFS("/", sub)
 - **共享 mux、路由树与 404/405 处理器** — 同根派生的所有分组共享同一个底层
   mux、用于 405 检测的纯路径树，以及 `NotFound`/`MethodNotAllowed` 处理器。
 
-使用 `ferret.NewRootGroup(sm, middleware...)` 创建根分组，再通过
-`root.Group("/prefix", middleware...)` 创建子分组。
+使用 `ferret.NewRootGroup(sm, opts...)` 创建根分组，再通过
+`root.Group("/prefix", opts...)` 创建子分组。选项可为 `WithMiddleware`（中间件）、
+`WithBinder`（请求绑定器）与 `WithRender`（响应渲染器）；子分组会继承这三项，
+除非选项将其覆盖。
 
 ### 中间件
 
@@ -170,6 +172,17 @@ api.GetHandler("/users/{id}", getUser)             // 接收 handler.HandlerFunc
 api.PostHandler("/users", createUser)
 ```
 
+分组默认使用 `binder.Bind` 绑定请求、`render.JSON` 渲染响应。可通过
+`ferret.WithBinder` / `ferret.WithRender` 设置分组的绑定器或渲染器，子分组会
+继承它们，也可用选项覆盖。例如，可以用 `ext` 模块支持 YAML 的绑定器替换内置
+实现：
+
+```go
+import extbinding "github.com/rambollwong/rainbowferret_ext/binding"
+
+root := ferret.NewRootGroup(sm, ferret.WithBinder(extbinding.Bind))
+```
+
 ## 内置中间件
 
 | 中间件              | 签名                                              | 说明                                                                                                                 |
@@ -196,22 +209,25 @@ api.PostHandler("/users", createUser)
 
 | 包 | 函数 / 类型 | 说明 |
 | --- | --- | --- |
-| `binding` | `Bind(r, &v)` | 根据 `Content-Type` 自动绑定 JSON、XML、表单。URL 参数优先于表单值；请求体默认限制 1 MiB，可用 `BindWithConfig` 调整。 |
-| `binding` | `BindWithConfig(r, &v, cfg)` | 与 `Bind` 相同，可通过 `MaxBodyBytes` 调整请求体上限；超限返回 413。 |
-| `binding` | `DecodeJSON / DecodeXML / DecodeForm` | 解码 JSON、XML 或表单请求体。 |
-| `binding` | `PathParam / QueryParam` | 读取路径通配符与查询参数，提供 `Int`、`Float`、`Bool`、`Int64` 等类型变体。 |
-| `binding` | `Validator` | 若绑定结构体实现 `Validate() error`，绑定后自动调用。 |
-| `binding` | `FormDecoder / ParamDecoder` | 让类型自行接管表单或 URL 参数绑定（适用于无法携带 tag 的生成代码）。 |
-| `render` | `WriteJSON / WriteXML / WriteText / WriteNoContent` | 写入常见格式的响应。 |
-| `render` | `WriteStream(w, code, contentType, reader)` | 流式输出响应（适用于文件下载或 SSE）。 |
-| `handler` | `HandleT(handlerFn)` | 将 `HandlerFunc[T, R]` 包装为 `http.HandlerFunc`。 |
+| `binder` | `Bind(r, &v)` | 根据 `Content-Type` 自动绑定 JSON、XML、表单。URL 参数优先于表单值；请求体默认限制 1 MiB，可用 `BindWithConfig` 调整。 |
+| `binder` | `BindWithConfig(r, &v, cfg)` | 与 `Bind` 相同，可通过 `MaxBodyBytes` 调整请求体上限；超限返回 413。 |
+| `binder` | `DecodeJSON / DecodeXML / DecodeForm` | 解码 JSON、XML 或表单请求体。 |
+| `binder` | `PathParam / QueryParam` | 读取路径通配符与查询参数，提供 `Int`、`Float`、`Bool`、`Int64` 等类型变体。 |
+| `binder` | `Validator` | 若绑定结构体实现 `Validate() error`，绑定后自动调用。 |
+| `binder` | `FormDecoder / ParamDecoder` | 让类型自行接管表单或 URL 参数绑定（适用于无法携带 tag 的生成代码）。 |
+| `render` | `WriteJSON / WriteXML / WriteText / WriteNoContent` | 写入常见格式的响应。写函数返回编码/写出错误（`WriteNoContent` 无返回值）。 |
+| `render` | `JSON` | `HandleT` 默认使用的渲染器：写出 JSON，以空响应体回答 204，并返回编码或写出错误。 |
+| `render` | `WriteStream(w, code, contentType, reader)` | 流式输出响应（适用于文件下载或 SSE），并返回拷贝错误。 |
+| `handler` | `Render` | `HandleT` 使用的响应渲染函数类型；自定义实现可替换内置 JSON 输出。返回的错误通过 context 中的 ErrorHandler 上报。 |
+| `handler` | `HandleT(handlerFn, binder, renderer)` | 将 `HandlerFunc[T, R]` 包装为 `http.HandlerFunc`，用 `binder` 绑定请求、用 `renderer` 渲染响应。 |
 | `handler` | `IsNil(v)` | 判断是否为 nil，包括带类型 nil（指针、slice、map、chan、func、interface）。 |
 | `handler` | `WithErrorHandler / ErrorHandlerFrom / DefaultErrorHandler` | 注入并使用 `HandleT` 的内部错误上报器。 |
+| `handler` | `Binder` | `HandleT` 使用的请求绑定函数类型；默认是 `binder.Bind`。 |
 | `handler` | `HandlerFunc[T, R]` | 泛型处理器函数类型，请求/响应类型分离。 |
 | `httperr` | `HTTPError` | 携带 HTTP 状态码的标准错误类型。 |
 | `httperr` | `BadRequest / NotFound / Internal / …` | 常用 `HTTPError` 的工厂函数。 |
 
-`binding.FormDecoder` / `binding.ParamDecoder` 让无法携带结构体 tag 的生成代码（如 protobuf 的 `.pb.go`）也能参与绑定：
+`binder.FormDecoder` / `binder.ParamDecoder` 让无法携带结构体 tag 的生成代码（如 protobuf 的 `.pb.go`）也能参与绑定：
 
 ```go
 func (u *User) DecodeForm(r *http.Request) error {

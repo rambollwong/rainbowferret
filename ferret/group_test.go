@@ -1,6 +1,7 @@
 package ferret
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -145,7 +146,7 @@ func TestSubGroupMiddleware(t *testing.T) {
 		})
 	}
 
-	api := root.Group("/api", markMW)
+	api := root.Group("/api", WithMiddleware(markMW))
 	api.Get("/test", func(w http.ResponseWriter, r *http.Request) {
 		marker += "B"
 	})
@@ -457,4 +458,123 @@ func TestConcurrentGroupAndUse(t *testing.T) {
 		}
 	}()
 	wg.Wait()
+}
+
+// optionTestRender captures the code and value passed by HandleT.
+//
+// optionTestRender 记录 HandleT 传入的状态码与渲染值。
+type optionTestRender struct {
+	code int
+	v    any
+}
+
+func (r *optionTestRender) Render(w http.ResponseWriter, code int, v any) error {
+	r.code, r.v = code, v
+	w.WriteHeader(code)
+	return nil
+}
+
+func TestGroupOptionBinderAndRender(t *testing.T) {
+	sm := http.NewServeMux()
+	type req struct{ Name string }
+	bound := false
+	binder := func(_ *http.Request, v any) error {
+		bound = true
+		if p, ok := v.(*req); ok {
+			p.Name = "custom"
+		}
+		return nil
+	}
+	rr := &optionTestRender{}
+	root := NewRootGroup(sm, WithBinder(binder), WithRender(rr.Render))
+
+	GetHandler(root, "/x", func(_ context.Context, r req) (string, error) {
+		return r.Name, nil
+	})
+
+	w := httptest.NewRecorder()
+	root.Handler().ServeHTTP(w, httptest.NewRequest("GET", "/x", nil))
+
+	if !bound {
+		t.Fatal("expected custom binder to be used")
+	}
+	if got, ok := rr.v.(string); !ok || got != "custom" {
+		t.Fatalf("expected renderer value custom, got %#v", rr.v)
+	}
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d", w.Code)
+	}
+}
+
+func TestSubGroupInheritsBinderAndRender(t *testing.T) {
+	sm := http.NewServeMux()
+	type req struct{ Src string }
+	binder := func(_ *http.Request, v any) error {
+		if p, ok := v.(*req); ok {
+			p.Src = "root"
+		}
+		return nil
+	}
+	rr := &optionTestRender{}
+	root := NewRootGroup(sm, WithBinder(binder), WithRender(rr.Render))
+	child := root.Group("/child")
+
+	GetHandler(child, "/x", func(_ context.Context, r req) (string, error) {
+		return r.Src, nil
+	})
+
+	w := httptest.NewRecorder()
+	root.Handler().ServeHTTP(w, httptest.NewRequest("GET", "/child/x", nil))
+
+	if got, ok := rr.v.(string); !ok || got != "root" {
+		t.Fatalf("expected inherited binder value root, got %#v", rr.v)
+	}
+	if rr.code != http.StatusOK {
+		t.Fatalf("expected renderer code 200, got %d", rr.code)
+	}
+}
+
+func TestSubGroupOverridesBinder(t *testing.T) {
+	sm := http.NewServeMux()
+	type req struct{ Src string }
+	rootBinder := func(_ *http.Request, v any) error {
+		if p, ok := v.(*req); ok {
+			p.Src = "root"
+		}
+		return nil
+	}
+	childBinder := func(_ *http.Request, v any) error {
+		if p, ok := v.(*req); ok {
+			p.Src = "child"
+		}
+		return nil
+	}
+
+	root := NewRootGroup(sm, WithBinder(rootBinder))
+	child := root.Group("/child", WithBinder(childBinder))
+
+	GetHandler(root, "/root", func(_ context.Context, r req) (string, error) {
+		return r.Src, nil
+	})
+	GetHandler(child, "/x", func(_ context.Context, r req) (string, error) {
+		return r.Src, nil
+	})
+
+	h := root.Handler()
+	tests := []struct {
+		path string
+		body string
+	}{
+		{"/root", `"root"`},
+		{"/child/x", `"child"`},
+	}
+	for _, tc := range tests {
+		t.Run(tc.path, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, httptest.NewRequest("GET", tc.path, nil))
+			if !strings.Contains(w.Body.String(), tc.body) {
+				t.Fatalf("expected %s, got %q", tc.body, w.Body.String())
+			}
+		})
+	}
 }

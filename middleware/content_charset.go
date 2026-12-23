@@ -47,10 +47,12 @@ func ContentCharset(allowed ...string) func(next http.Handler) http.Handler {
 			}
 
 			if !allow[http.CanonicalHeaderKey(charset)] {
-				render.WriteJSON(w, http.StatusUnsupportedMediaType, &httperr.HTTPError{
+				if err := render.WriteJSON(w, http.StatusUnsupportedMediaType, &httperr.HTTPError{
 					Code:    http.StatusUnsupportedMediaType,
 					Message: "unsupported charset: " + charset,
-				})
+				}); err != nil {
+					reportError(r, err)
+				}
 				return
 			}
 

@@ -26,7 +26,7 @@ func TestErrorHandlerMiddlewareReportsHandleTError(t *testing.T) {
 	h := mw(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		handler.HandleT(func(_ context.Context, _ struct{}) (struct{}, error) {
 			return struct{}{}, errors.New("boom")
-		})(w, r)
+		}, nil, nil)(w, r)
 	}))
 
 	w := httptest.NewRecorder()

@@ -18,7 +18,7 @@ func main() {
 	// Root group with a global logger.
 	//
 	// 根分组带有全局日志中间件。
-	root := ferret.NewRootGroup(sm, middleware.Logger())
+	root := ferret.NewRootGroup(sm, ferret.WithMiddleware(middleware.Logger()))
 
 	// Public routes — no extra middleware.
 	//
@@ -30,7 +30,7 @@ func main() {
 	// API sub-group with a request timeout.
 	//
 	// API 子分组带有请求超时中间件。
-	api := root.Group("/api", middleware.Timeout(5*1e9)) // 5 seconds
+	api := root.Group("/api", ferret.WithMiddleware(middleware.Timeout(5*1e9))) // 5 seconds
 
 	// V1 sub-group inherits both Logger and Timeout.
 	//
@@ -46,7 +46,7 @@ func main() {
 	// V2 sub-group with its own request-id middleware on top.
 	//
 	// V2 子分组额外叠加 request-id 中间件。
-	v2 := api.Group("/v2", middleware.RequestID())
+	v2 := api.Group("/v2", ferret.WithMiddleware(middleware.RequestID()))
 	v2.Get("/users", func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte("[userA, userB]"))
 	})

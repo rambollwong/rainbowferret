@@ -1,10 +1,10 @@
-// Package binding provides request binding and decoding for JSON, XML and
+// Package binder provides request binding and decoding for JSON, XML and
 // form payloads, including form/param decoder hooks and typed URL parameter
 // helpers.
 //
-// Package binding 提供 JSON、XML 与表单请求的绑定与解码，包括 form/param
+// Package binder 提供 JSON、XML 与表单请求的绑定与解码，包括 form/param
 // 解码器接管接口以及类型化的 URL 参数辅助函数。
-package binding
+package binder
 
 import (
 	"encoding/json"

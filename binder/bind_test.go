@@ -1,4 +1,4 @@
-package binding
+package binder
 
 import (
 	"errors"

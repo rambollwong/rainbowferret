@@ -9,7 +9,9 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/rambollwong/rainbowferret/binder"
 	"github.com/rambollwong/rainbowferret/handler"
+	"github.com/rambollwong/rainbowferret/render"
 )
 
 var _ Router = (*Group)(nil)
@@ -27,6 +29,8 @@ var _ Router = (*Group)(nil)
 type Group struct {
 	state       *routeState
 	middlewares []Middleware
+	binder      handler.Binder
+	renderer    handler.Render
 	prefix      string
 
 	mu sync.RWMutex
@@ -54,20 +58,37 @@ type routeState struct {
 // sentinel 是一个空操作处理器，注册在 tree 上用于路径匹配。
 var sentinel http.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {})
 
-// NewRootGroup creates a new root Group backed by the given ServeMux.
-// The tree and routes are initialized fresh and shared with all child groups
-// created via Group().
+// NewRootGroup creates a new root Group backed by the given ServeMux. Options
+// configure middleware, the request binder and the response renderer; the
+// defaults are binder.Bind and render.JSON. The tree and routes are
+// initialized fresh and shared with all child groups created via Group().
 //
-// NewRootGroup 创建一个新的根 Group，使用给定的 ServeMux 作为后端。
-// tree 和 routes 会被全新初始化，并通过 Group() 共享给所有子分组。
-func NewRootGroup(sm *http.ServeMux, middleware ...Middleware) *Group {
-	return &Group{
+// NewRootGroup 创建一个新的根 Group，使用给定的 ServeMux 作为后端。选项用于
+// 配置中间件、请求绑定器与响应渲染器，默认分别为 binder.Bind 与
+// render.JSON。tree 和 routes 会被全新初始化，并通过 Group()
+// 共享给所有子分组。
+func NewRootGroup(sm *http.ServeMux, opts ...GroupOption) *Group {
+	g := &Group{
 		state: &routeState{
 			sm:     sm,
 			tree:   http.NewServeMux(),
 			routes: make(map[string]map[string]struct{}),
 		},
-		middlewares: append([]Middleware(nil), middleware...),
+		binder:   binder.Bind,
+		renderer: render.JSON,
+	}
+	g.applyOptions(opts)
+	return g
+}
+
+// applyOptions applies opts in order; nil options are ignored.
+//
+// applyOptions 按顺序应用 opts；nil 选项会被忽略。
+func (g *Group) applyOptions(opts []GroupOption) {
+	for _, opt := range opts {
+		if opt != nil {
+			opt.apply(g)
+		}
 	}
 }
 
@@ -108,32 +129,36 @@ func (g *Group) Handler() http.Handler {
 }
 
 // Group creates a child group under the given path prefix. Child groups
-// inherit the parent's middleware and share the same ServeMux, tree, routes
-// and 404/405 handlers so that 404/405 detection works across the entire group
-// tree. Panics if prefix does not start with '/'.
+// inherit the parent's middleware, binder and renderer, and share the same
+// ServeMux, tree, routes and 404/405 handlers so that 404/405 detection works
+// across the entire group tree. Options can override the inherited middleware,
+// binder or renderer. Panics if prefix does not start with '/'.
 //
-// Group 在给定路径前缀下创建一个子分组。子分组继承父分组的中间件，并共享
-// 同一个 ServeMux、tree、routes 以及 404/405 处理器，使 404/405 检测在整个
-// 分组树中生效。如果 prefix 不以 '/' 开头则会 panic。
-func (g *Group) Group(prefix string, middleware ...Middleware) *Group {
+// Group 在给定路径前缀下创建一个子分组。子分组继承父分组的中间件、绑定器与
+// 渲染器，并共享同一个 ServeMux、tree、routes 以及 404/405 处理器，使 404/405
+// 检测在整个分组树中生效。选项可以覆盖继承来的中间件、绑定器或渲染器。
+// 如果 prefix 不以 '/' 开头则会 panic。
+func (g *Group) Group(prefix string, opts ...GroupOption) *Group {
 	if !strings.HasPrefix(prefix, "/") {
 		panic(fmt.Sprintf("ferret: group prefix must begin with '/' in '%s'", prefix))
 	}
 	prefix = strings.TrimSuffix(prefix, "/")
 
 	g.mu.RLock()
-	parent := append([]Middleware(nil), g.middlewares...)
+	mws := append([]Middleware(nil), g.middlewares...)
+	binder := g.binder
+	renderer := g.renderer
 	g.mu.RUnlock()
 
-	mws := make([]Middleware, 0, len(parent)+len(middleware))
-	mws = append(mws, parent...)
-	mws = append(mws, middleware...)
-
-	return &Group{
+	child := &Group{
 		state:       g.state,
 		middlewares: mws,
+		binder:      binder,
+		renderer:    renderer,
 		prefix:      g.prefix + prefix,
 	}
+	child.applyOptions(opts)
+	return child
 }
 
 // Use appends global middleware to the group. Middleware is executed in the
@@ -465,42 +490,42 @@ func (g *Group) StaticFS(pattern string, fsys fs.FS) {
 //
 // GetHandler 注册一个由泛型 HandlerFunc 支持的 GET 处理器。
 func GetHandler[T, R any](g *Group, pattern string, handlerFn handler.HandlerFunc[T, R], mws ...Middleware) {
-	g.Get(pattern, handler.HandleT(handlerFn), mws...)
+	g.Get(pattern, handler.HandleT(handlerFn, g.binder, g.renderer), mws...)
 }
 
 // PostHandler registers a POST handler backed by a generic HandlerFunc.
 //
 // PostHandler 注册一个由泛型 HandlerFunc 支持的 POST 处理器。
 func PostHandler[T, R any](g *Group, pattern string, handlerFn handler.HandlerFunc[T, R], mws ...Middleware) {
-	g.Post(pattern, handler.HandleT(handlerFn), mws...)
+	g.Post(pattern, handler.HandleT(handlerFn, g.binder, g.renderer), mws...)
 }
 
 // DeleteHandler registers a DELETE handler backed by a generic HandlerFunc.
 //
 // DeleteHandler 注册一个由泛型 HandlerFunc 支持的 DELETE 处理器。
 func DeleteHandler[T, R any](g *Group, pattern string, handlerFn handler.HandlerFunc[T, R], mws ...Middleware) {
-	g.Delete(pattern, handler.HandleT(handlerFn), mws...)
+	g.Delete(pattern, handler.HandleT(handlerFn, g.binder, g.renderer), mws...)
 }
 
 // OptionsHandler registers an OPTIONS handler backed by a generic HandlerFunc.
 //
 // OptionsHandler 注册一个由泛型 HandlerFunc 支持的 OPTIONS 处理器。
 func OptionsHandler[T, R any](g *Group, pattern string, handlerFn handler.HandlerFunc[T, R], mws ...Middleware) {
-	g.Options(pattern, handler.HandleT(handlerFn), mws...)
+	g.Options(pattern, handler.HandleT(handlerFn, g.binder, g.renderer), mws...)
 }
 
 // PatchHandler registers a PATCH handler backed by a generic HandlerFunc.
 //
 // PatchHandler 注册一个由泛型 HandlerFunc 支持的 PATCH 处理器。
 func PatchHandler[T, R any](g *Group, pattern string, handlerFn handler.HandlerFunc[T, R], mws ...Middleware) {
-	g.Patch(pattern, handler.HandleT(handlerFn), mws...)
+	g.Patch(pattern, handler.HandleT(handlerFn, g.binder, g.renderer), mws...)
 }
 
 // PutHandler registers a PUT handler backed by a generic HandlerFunc.
 //
 // PutHandler 注册一个由泛型 HandlerFunc 支持的 PUT 处理器。
 func PutHandler[T, R any](g *Group, pattern string, handlerFn handler.HandlerFunc[T, R], mws ...Middleware) {
-	g.Put(pattern, handler.HandleT(handlerFn), mws...)
+	g.Put(pattern, handler.HandleT(handlerFn, g.binder, g.renderer), mws...)
 }
 
 // MethodHandler registers a handler for the given HTTP method, backed by a
@@ -508,5 +533,5 @@ func PutHandler[T, R any](g *Group, pattern string, handlerFn handler.HandlerFun
 //
 // MethodHandler 为指定 HTTP 方法注册一个由泛型 HandlerFunc 支持的处理器。
 func MethodHandler[T, R any](g *Group, method, pattern string, handlerFn handler.HandlerFunc[T, R], mws ...Middleware) {
-	g.MethodFunc(method, pattern, handler.HandleT(handlerFn), mws...)
+	g.MethodFunc(method, pattern, handler.HandleT(handlerFn, g.binder, g.renderer), mws...)
 }

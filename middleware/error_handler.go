@@ -19,3 +19,16 @@ func ErrorHandler(h handler.ErrorHandler) func(next http.Handler) http.Handler {
 		})
 	}
 }
+
+// reportError sends err to the ErrorHandler stored in r's context, falling
+// back to handler.DefaultErrorHandler when none is set.
+//
+// reportError 把 err 交给 r 的 context 中存储的 ErrorHandler；未设置时回退到
+// handler.DefaultErrorHandler。
+func reportError(r *http.Request, err error) {
+	h := handler.ErrorHandlerFrom(r.Context())
+	if h == nil {
+		h = handler.DefaultErrorHandler
+	}
+	h(r.Context(), r, err)
+}

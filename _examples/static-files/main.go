@@ -19,11 +19,11 @@ var publicFS embed.FS
 
 func main() {
 	sm := http.NewServeMux()
-	root := ferret.NewRootGroup(sm,
+	root := ferret.NewRootGroup(sm, ferret.WithMiddleware(
 		middleware.Logger(),
 		middleware.RequestID(),
 		middleware.Compress(),
-	)
+	))
 
 	// Serve from a local directory.
 	//

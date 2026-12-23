@@ -56,7 +56,9 @@ func BaseAuth(cfg BaseAuthConfig) func(next http.Handler) http.Handler {
 			scheme, key, ok := extractCredential(r, schemes, apiKeyHeader)
 			if !ok || cfg.AuthFunc == nil || !cfg.AuthFunc(scheme, key) {
 				w.Header().Set("WWW-Authenticate", challenge)
-				render.WriteJSON(w, http.StatusUnauthorized, httperr.Unauthorized("unauthorized"))
+				if err := render.WriteJSON(w, http.StatusUnauthorized, httperr.Unauthorized("unauthorized")); err != nil {
+					reportError(r, err)
+				}
 				return
 			}
 			next.ServeHTTP(w, r)

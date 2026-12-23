@@ -81,8 +81,8 @@ func main() {
 ### Sub-groups
 
 ```go
-root := ferret.NewRootGroup(sm, middleware.Logger())
-api  := root.Group("/api", middleware.Timeout(5*time.Second))
+root := ferret.NewRootGroup(sm, ferret.WithMiddleware(middleware.Logger()))
+api  := root.Group("/api", ferret.WithMiddleware(middleware.Timeout(5*time.Second)))
 v1   := api.Group("/v1")
 
 v1.Get("/users", func(w http.ResponseWriter, r *http.Request) {
@@ -140,8 +140,11 @@ A `Group` wraps a `http.ServeMux` and manages:
   same root share one underlying mux, a path-only tree for 405 detection, and
   the `NotFound`/`MethodNotAllowed` handlers.
 
-Create a root group with `ferret.NewRootGroup(sm, middleware...)`, then call
-`root.Group("/prefix", middleware...)` to create a child.
+Create a root group with `ferret.NewRootGroup(sm, opts...)`, then call
+`root.Group("/prefix", opts...)` to create a child. Options configure
+middleware (`WithMiddleware`), the request binder (`WithBinder`) and the
+response renderer (`WithRender`); child groups inherit all three unless an
+option overrides them.
 
 ### Middleware
 
@@ -185,6 +188,18 @@ api.GetHandler("/users/{id}", getUser)             // accepts handler.HandlerFun
 api.PostHandler("/users", createUser)
 ```
 
+Groups use `binder.Bind` for request binding and `render.JSON` for
+response rendering by default. Set a group's binder or renderer with
+`ferret.WithBinder` / `ferret.WithRender`; child groups inherit them unless
+overridden. For example, the `ext` module's YAML-capable binder can replace the
+built-in one:
+
+```go
+import extbinding "github.com/rambollwong/rainbowferret_ext/binding"
+
+root := ferret.NewRootGroup(sm, ferret.WithBinder(extbinding.Bind))
+```
+
 ## Built-in Middleware
 
 | Middleware          | Signature                                         | Description                                                                                                                                                         |
@@ -211,22 +226,25 @@ and can be combined freely with `ferret.Chain`.
 
 | Package    | Function / Type | Description |
 | ---------- | --------------- | ----------- |
-| `binding`  | `Bind(r, &v)` | Auto-binds the request body based on `Content-Type` (JSON, XML, form). URL parameters take precedence over form values. The body is limited to 1 MiB; use `BindWithConfig` to change it. |
-| `binding`  | `BindWithConfig(r, &v, cfg)` | Same as `Bind` with a configurable `MaxBodyBytes`; oversized bodies return 413. |
-| `binding`  | `DecodeJSON / DecodeXML / DecodeForm` | Decode the request body for JSON, XML, or form data. |
-| `binding`  | `PathParam / QueryParam` | Read path wildcards and query parameters with typed variants (`Int`, `Float`, `Bool`, `Int64`). |
-| `binding`  | `Validator` | If the bound struct implements `Validate() error`, it is called automatically after binding. |
-| `binding`  | `FormDecoder / ParamDecoder` | Let a type take over form or URL-param binding (useful for generated types without struct tags). |
-| `render`   | `WriteJSON / WriteXML / WriteText / WriteNoContent` | Write common response formats. |
-| `render`   | `WriteStream(w, code, contentType, reader)` | Stream arbitrary data (file downloads or SSE). |
-| `handler`  | `HandleT(handlerFn)` | Wraps a `HandlerFunc[T, R]` into an `http.HandlerFunc`. |
+| `binder`  | `Bind(r, &v)` | Auto-binds the request body based on `Content-Type` (JSON, XML, form). URL parameters take precedence over form values. The body is limited to 1 MiB; use `BindWithConfig` to change it. |
+| `binder`  | `BindWithConfig(r, &v, cfg)` | Same as `Bind` with a configurable `MaxBodyBytes`; oversized bodies return 413. |
+| `binder`  | `DecodeJSON / DecodeXML / DecodeForm` | Decode the request body for JSON, XML, or form data. |
+| `binder`  | `PathParam / QueryParam` | Read path wildcards and query parameters with typed variants (`Int`, `Float`, `Bool`, `Int64`). |
+| `binder`  | `Validator` | If the bound struct implements `Validate() error`, it is called automatically after binding. |
+| `binder`  | `FormDecoder / ParamDecoder` | Let a type take over form or URL-param binding (useful for generated types without struct tags). |
+| `render`   | `WriteJSON / WriteXML / WriteText / WriteNoContent` | Write common response formats. The writers return the encoding/write error; `WriteNoContent` has no error. |
+| `render`   | `JSON` | The default renderer used by `HandleT`: writes JSON, answers 204 with an empty body, and returns encoding/write errors. |
+| `render`   | `WriteStream(w, code, contentType, reader)` | Stream arbitrary data (file downloads or SSE) and return the copy error. |
+| `handler`  | `Render` | Response renderer function type used by `HandleT`; custom implementations replace the built-in JSON output. Returned errors are reported through the context ErrorHandler. |
+| `handler`  | `HandleT(handlerFn, binder, renderer)` | Wraps a `HandlerFunc[T, R]` into an `http.HandlerFunc`, binding with `binder` and rendering with `renderer`. |
 | `handler`  | `IsNil(v)` | Reports whether `v` is nil, including typed nils (pointer, slice, map, chan, func, interface). |
 | `handler`  | `WithErrorHandler / ErrorHandlerFrom / DefaultErrorHandler` | Inject and use the internal-error reporter for `HandleT`. |
+| `handler`  | `Binder` | Request binding function type used by `HandleT`; the default is `binder.Bind`. |
 | `handler`  | `HandlerFunc[T, R]` | Generic handler function type with separate request/response types. |
 | `httperr`  | `HTTPError` | A standard error carrying an HTTP status code. |
 | `httperr`  | `BadRequest / NotFound / Internal / …` | Factory functions for common `HTTPError` status codes. |
 
-`binding.FormDecoder` / `binding.ParamDecoder` let generated types (e.g. protobuf's `.pb.go`) take part in binding without struct tags:
+`binder.FormDecoder` / `binder.ParamDecoder` let generated types (e.g. protobuf's `.pb.go`) take part in binding without struct tags:
 
 ```go
 func (u *User) DecodeForm(r *http.Request) error {

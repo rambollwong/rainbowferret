@@ -42,12 +42,12 @@ type UserResp struct {
 
 func main() {
 	sm := http.NewServeMux()
-	root := ferret.NewRootGroup(sm,
+	root := ferret.NewRootGroup(sm, ferret.WithMiddleware(
 		middleware.Logger(),
 		middleware.RequestID(),
 		middleware.ContentType("application/json"),
 		middleware.ContentCharset("utf-8"),
-	)
+	))
 
 	api := root.Group("/api/v1")
 	registerRoutes(api)

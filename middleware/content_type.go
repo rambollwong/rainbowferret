@@ -48,10 +48,12 @@ func ContentType(allowed ...string) func(next http.Handler) http.Handler {
 			}
 
 			if !allow[strings.ToLower(mediaType)] {
-				render.WriteJSON(w, http.StatusUnsupportedMediaType, &httperr.HTTPError{
+				if err := render.WriteJSON(w, http.StatusUnsupportedMediaType, &httperr.HTTPError{
 					Code:    http.StatusUnsupportedMediaType,
 					Message: "unsupported media type: " + mediaType,
-				})
+				}); err != nil {
+					reportError(r, err)
+				}
 				return
 			}
 

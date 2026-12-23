@@ -404,9 +404,11 @@ func declaredContentLength(h http.Header) int {
 	return n
 }
 
-var defaultTimeoutHandler http.HandlerFunc = func(w http.ResponseWriter, _ *http.Request) {
-	render.WriteJSON(w, http.StatusGatewayTimeout, &httperr.HTTPError{
+var defaultTimeoutHandler http.HandlerFunc = func(w http.ResponseWriter, r *http.Request) {
+	if err := render.WriteJSON(w, http.StatusGatewayTimeout, &httperr.HTTPError{
 		Code:    http.StatusGatewayTimeout,
 		Message: http.StatusText(http.StatusGatewayTimeout),
-	})
+	}); err != nil {
+		reportError(r, err)
+	}
 }

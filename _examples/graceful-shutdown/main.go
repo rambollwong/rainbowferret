@@ -20,7 +20,7 @@ import (
 
 func main() {
 	sm := http.NewServeMux()
-	root := ferret.NewRootGroup(sm, middleware.Logger(), middleware.Recoverer)
+	root := ferret.NewRootGroup(sm, ferret.WithMiddleware(middleware.Logger(), middleware.Recoverer))
 
 	root.Get("/", func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte("ok"))

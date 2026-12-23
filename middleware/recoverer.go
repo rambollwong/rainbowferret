@@ -28,10 +28,14 @@ func Recoverer(next http.Handler) http.Handler {
 					panic(rec)
 				}
 				if httpErr, ok := rec.(*httperr.HTTPError); ok {
-					render.WriteJSON(w, httpErr.Code, httpErr)
+					if err := render.WriteJSON(w, httpErr.Code, httpErr); err != nil {
+						reportError(r, err)
+					}
 				} else {
 					log.Printf("panic: %v\n%s", rec, debug.Stack())
-					render.WriteJSON(w, 500, &httperr.HTTPError{Code: 500, Message: "internal server error"})
+					if err := render.WriteJSON(w, 500, &httperr.HTTPError{Code: 500, Message: "internal server error"}); err != nil {
+						reportError(r, err)
+					}
 				}
 			}
 		}()

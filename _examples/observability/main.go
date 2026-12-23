@@ -27,7 +27,7 @@ func (logTracer) Start(ctx context.Context, _ *http.Request) (context.Context, m
 
 func main() {
 	sm := http.NewServeMux()
-	root := ferret.NewRootGroup(sm,
+	root := ferret.NewRootGroup(sm, ferret.WithMiddleware(
 		middleware.RequestID(),
 		middleware.ClientIP(),
 		middleware.LoggerWithConfig(middleware.LoggerConfig{
@@ -38,7 +38,7 @@ func main() {
 			},
 		}),
 		middleware.Tracing(logTracer{}),
-	)
+	))
 
 	root.Get("/", func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte("ok"))

@@ -16,7 +16,7 @@ import (
 
 func main() {
 	sm := http.NewServeMux()
-	root := ferret.NewRootGroup(sm,
+	root := ferret.NewRootGroup(sm, ferret.WithMiddleware(
 		middleware.Logger(),    // access logging
 		middleware.Recoverer,   // panic recovery
 		middleware.RequestID(), // unique request id
@@ -25,12 +25,12 @@ func main() {
 		}),
 		middleware.Compress(gzip.BestSpeed), // compress responses
 		middleware.Timeout(5*time.Second),   // request timeout
-	)
+	))
 
 	// User endpoints — apply content-type check only to this group.
 	//
 	// 用户端点 — 仅对该分组应用 Content-Type 检查。
-	users := root.Group("/users", middleware.ContentType("application/json"))
+	users := root.Group("/users", ferret.WithMiddleware(middleware.ContentType("application/json")))
 	users.Get("/{id}", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.Write([]byte(`{"id":"` + r.PathValue("id") + `","name":"alice"}`))
