@@ -18,12 +18,12 @@ func TestHandleTPointerRequest(t *testing.T) {
 
 	h := HandleT(
 		HandlerFunc[*userReq, map[string]string](
-			func(ctx context.Context, req *userReq) (map[string]string, error) {
+			func(ctx context.Context, req *userReq) (int, map[string]string, error) {
 				if req == nil {
 					t.Error("req should not be nil")
-					return nil, nil
+					return 0, nil, nil
 				}
-				return map[string]string{"name": req.Name}, nil
+				return 0, map[string]string{"name": req.Name}, nil
 			},
 		),
 		nil, nil,
@@ -48,8 +48,8 @@ func TestHandleTValueRequest(t *testing.T) {
 	}
 
 	h := HandleT[userReq, map[string]string](
-		func(ctx context.Context, req userReq) (map[string]string, error) {
-			return map[string]string{"name": req.Name}, nil
+		func(ctx context.Context, req userReq) (int, map[string]string, error) {
+			return 0, map[string]string{"name": req.Name}, nil
 		},
 		nil, nil,
 	)
@@ -67,22 +67,16 @@ func TestHandleTValueRequest(t *testing.T) {
 	}
 }
 
-// createdResp implements SuccessStatuser, returning 201 Created.
-//
-// createdResp 实现 SuccessStatuser，返回 201 Created。
-type createdResp struct {
-	ID string `json:"id"`
-}
-
-func (createdResp) SuccessStatus() int { return http.StatusCreated }
-
-func TestHandleTSuccessStatus(t *testing.T) {
+func TestHandleTExplicitStatus(t *testing.T) {
 	type createReq struct {
 		Name string `json:"name"`
 	}
+	type createdResp struct {
+		ID string `json:"id"`
+	}
 	h := HandleT[createReq, createdResp](
-		func(ctx context.Context, req createReq) (createdResp, error) {
-			return createdResp{ID: "1"}, nil
+		func(ctx context.Context, req createReq) (int, createdResp, error) {
+			return http.StatusCreated, createdResp{ID: "1"}, nil
 		},
 		nil, nil,
 	)
@@ -100,6 +94,21 @@ func TestHandleTSuccessStatus(t *testing.T) {
 	}
 }
 
+func TestHandleTExplicitStatusWithNilResponse(t *testing.T) {
+	type res struct{}
+
+	h := HandleT(func(_ context.Context, _ struct{}) (int, *res, error) {
+		return http.StatusAccepted, nil, nil
+	}, nil, nil)
+
+	w := httptest.NewRecorder()
+	h(w, httptest.NewRequest("GET", "/", nil))
+
+	if w.Code != http.StatusAccepted {
+		t.Fatalf("expected 202, got %d", w.Code)
+	}
+}
+
 // TestHandleTInternalErrorIsMasked verifies that a non-HTTPError result is
 // reported through the context ErrorHandler and never reaches the client.
 //
@@ -111,8 +120,8 @@ func TestHandleTInternalErrorIsMasked(t *testing.T) {
 		reported = err
 	})
 
-	h := HandleT(func(_ context.Context, _ struct{}) (struct{}, error) {
-		return struct{}{}, errors.New("dial tcp 10.0.0.5:5432: password=secret")
+	h := HandleT(func(_ context.Context, _ struct{}) (int, struct{}, error) {
+		return http.StatusCreated, struct{}{}, errors.New("dial tcp 10.0.0.5:5432: password=secret")
 	}, nil, nil)
 
 	w := httptest.NewRecorder()
@@ -138,8 +147,8 @@ func TestHandleTInternalErrorIsMasked(t *testing.T) {
 //
 // TestHandleTHTTPErrorExposed 验证：显式返回的 HTTPError 保留状态码与消息。
 func TestHandleTHTTPErrorExposed(t *testing.T) {
-	h := HandleT(func(_ context.Context, _ struct{}) (struct{}, error) {
-		return struct{}{}, httperr.BadRequest("invalid user id")
+	h := HandleT(func(_ context.Context, _ struct{}) (int, struct{}, error) {
+		return http.StatusCreated, struct{}{}, httperr.BadRequest("invalid user id")
 	}, nil, nil)
 
 	w := httptest.NewRecorder()
@@ -154,8 +163,8 @@ func TestHandleTHTTPErrorExposed(t *testing.T) {
 }
 
 func TestHandleTBindError(t *testing.T) {
-	h := HandleT(func(_ context.Context, _ struct{}) (struct{}, error) {
-		return struct{}{}, nil
+	h := HandleT(func(_ context.Context, _ struct{}) (int, struct{}, error) {
+		return 0, struct{}{}, nil
 	}, nil, nil)
 
 	r := httptest.NewRequest("POST", "/", strings.NewReader(`{bad`))
@@ -172,8 +181,8 @@ func TestHandleTNoContent(t *testing.T) {
 	type req struct{}
 	type res struct{}
 
-	h := HandleT(func(_ context.Context, _ req) (*res, error) {
-		return nil, nil
+	h := HandleT(func(_ context.Context, _ req) (int, *res, error) {
+		return 0, nil, nil
 	}, nil, nil)
 
 	w := httptest.NewRecorder()
@@ -184,16 +193,17 @@ func TestHandleTNoContent(t *testing.T) {
 	}
 }
 
-// recordingRender captures the code and value passed by HandleT.
+// recordingRender captures the request, code and value passed by HandleT.
 //
-// recordingRender 记录 HandleT 传入的状态码与渲染值。
+// recordingRender 记录 HandleT 传入的请求、状态码与渲染值。
 type recordingRender struct {
+	req  *http.Request
 	code int
 	v    any
 }
 
-func (r *recordingRender) Render(w http.ResponseWriter, code int, v any) error {
-	r.code, r.v = code, v
+func (rr *recordingRender) Render(w http.ResponseWriter, r *http.Request, code int, v any) error {
+	rr.req, rr.code, rr.v = r, code, v
 	w.WriteHeader(code)
 	return nil
 }
@@ -202,13 +212,17 @@ func TestHandleTUsesCustomRender(t *testing.T) {
 	type res struct{ Name string }
 
 	rr := &recordingRender{}
-	h := HandleT(func(_ context.Context, _ struct{}) (res, error) {
-		return res{Name: "alice"}, nil
+	h := HandleT(func(_ context.Context, _ struct{}) (int, res, error) {
+		return 0, res{Name: "alice"}, nil
 	}, nil, rr.Render)
 
 	w := httptest.NewRecorder()
-	h(w, httptest.NewRequest("GET", "/", nil))
+	req := httptest.NewRequest("GET", "/", nil)
+	h(w, req)
 
+	if rr.req != req {
+		t.Fatalf("expected renderer to receive the request, got %v", rr.req)
+	}
 	if rr.code != http.StatusOK {
 		t.Fatalf("expected renderer code 200, got %d", rr.code)
 	}
@@ -224,8 +238,8 @@ func TestHandleTCustomRenderReceivesNoContent(t *testing.T) {
 	type res struct{}
 
 	rr := &recordingRender{}
-	h := HandleT(func(_ context.Context, _ struct{}) (*res, error) {
-		return nil, nil
+	h := HandleT(func(_ context.Context, _ struct{}) (int, *res, error) {
+		return 0, nil, nil
 	}, nil, rr.Render)
 
 	w := httptest.NewRecorder()
@@ -241,8 +255,8 @@ func TestHandleTCustomRenderReceivesNoContent(t *testing.T) {
 
 func TestHandleTCustomRenderReceivesHTTPError(t *testing.T) {
 	rr := &recordingRender{}
-	h := HandleT(func(_ context.Context, _ struct{}) (struct{}, error) {
-		return struct{}{}, httperr.BadRequest("invalid user id")
+	h := HandleT(func(_ context.Context, _ struct{}) (int, struct{}, error) {
+		return 0, struct{}{}, httperr.BadRequest("invalid user id")
 	}, nil, rr.Render)
 
 	w := httptest.NewRecorder()
@@ -265,13 +279,13 @@ func TestHandleTRenderErrorReported(t *testing.T) {
 		reported = err
 	})
 	renderErr := errors.New("render failed")
-	renderer := func(w http.ResponseWriter, code int, v any) error {
+	renderer := func(w http.ResponseWriter, _ *http.Request, code int, v any) error {
 		w.WriteHeader(code)
 		return renderErr
 	}
 
-	h := HandleT(func(_ context.Context, _ struct{}) (struct{}, error) {
-		return struct{}{}, nil
+	h := HandleT(func(_ context.Context, _ struct{}) (int, struct{}, error) {
+		return 0, struct{}{}, nil
 	}, nil, renderer)
 
 	w := httptest.NewRecorder()

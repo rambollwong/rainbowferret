@@ -12,8 +12,8 @@ import (
 	"github.com/rambollwong/rainbowferret/handler"
 )
 
-func namedHandler(_ context.Context, _ struct{}) (string, error) {
-	return "named", nil
+func namedHandler(_ context.Context, _ struct{}) (int, string, error) {
+	return 0, "named", nil
 }
 
 func TestGroupGetHandlerAcceptsHandlerFunc(t *testing.T) {
@@ -21,11 +21,11 @@ func TestGroupGetHandlerAcceptsHandlerFunc(t *testing.T) {
 	g := NewRootGroup(sm)
 
 	g.GetHandler("/named", namedHandler)
-	g.GetHandler("/literal", func(_ context.Context, _ struct{}) (string, error) {
-		return "literal", nil
+	g.GetHandler("/literal", func(_ context.Context, _ struct{}) (int, string, error) {
+		return 0, "literal", nil
 	})
-	g.GetHandler("/typed", handler.HandlerFunc[struct{}, string](func(_ context.Context, _ struct{}) (string, error) {
-		return "typed", nil
+	g.GetHandler("/typed", handler.HandlerFunc[struct{}, string](func(_ context.Context, _ struct{}) (int, string, error) {
+		return 0, "typed", nil
 	}))
 
 	h := g.Handler()

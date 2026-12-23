@@ -18,8 +18,8 @@ third-party router.
   native method-prefixed patterns (`GET /path`, `POST /path`) and path wildcards
   (`{id}`).
 - **Generic handlers** — `HandlerFunc[T, R]` functions receive a typed request
-  struct, return a typed response and an error; the framework handles JSON
-  decoding/encoding automatically.
+  struct, return a status code, a typed response and an error; the framework
+  handles JSON decoding/encoding automatically.
 - **Middleware chain** — `Middleware` is the familiar `func(http.Handler)
 http.Handler`. Use `Chain` to compose multiple middleware or attach them
   per-group / per-route.
@@ -99,9 +99,9 @@ type CreateReq struct {
     Email string `json:"email"`
 }
 
-ferret.PostHandler(v1, "/users", func(ctx context.Context, req CreateReq) (map[string]string, error) {
+ferret.PostHandler(v1, "/users", func(ctx context.Context, req CreateReq) (int, map[string]string, error) {
     // req is auto-decoded from JSON body, response auto-encoded
-    return map[string]string{"id": "42", "name": req.Name}, nil
+    return 0, map[string]string{"id": "42", "name": req.Name}, nil
 })
 ```
 
@@ -169,18 +169,20 @@ The generic handler function type uses separate request (T) and response (R)
 type parameters and only needs Go 1.18+; the framework itself requires Go 1.22+:
 
 ```go
-type HandlerFunc[T, R any] func(ctx context.Context, req T) (res R, err error)
+type HandlerFunc[T, R any] func(ctx context.Context, req T) (code int, res R, err error)
 ```
 
 It encapsulates a three-step flow: **decode → handle → encode**. The framework
 decodes the request body into `T`, calls your handler, and writes the result as
-JSON. A nil result produces `204 No Content` (detected via `handler.IsNil`).
+JSON. The returned `code` becomes the response status; a zero code falls back
+to `200 OK`, or to `204 No Content` when the result is nil (detected via
+`handler.IsNil`). When the handler returns an error, `code` is ignored.
 
 Registration has two forms:
 
 ```go
 // Package-level function — works on every Go version (1.18+).
-ferret.GetHandler(api, "/users/{id}", getUser)     // func(ctx, struct{}) (UserResp, error)
+ferret.GetHandler(api, "/users/{id}", getUser)     // func(ctx, struct{}) (int, UserResp, error)
 ferret.PostHandler(api, "/users", createUser)
 
 // Method-style on *Group — Go 1.27+ only (uses generic methods).
@@ -233,9 +235,9 @@ and can be combined freely with `ferret.Chain`.
 | `binder`  | `Validator` | If the bound struct implements `Validate() error`, it is called automatically after binding. |
 | `binder`  | `FormDecoder / ParamDecoder` | Let a type take over form or URL-param binding (useful for generated types without struct tags). |
 | `render`   | `WriteJSON / WriteXML / WriteText / WriteNoContent` | Write common response formats. The writers return the encoding/write error; `WriteNoContent` has no error. |
-| `render`   | `JSON` | The default renderer used by `HandleT`: writes JSON, answers 204 with an empty body, and returns encoding/write errors. |
+| `render`   | `JSON` | The default renderer used by `HandleT`: writes JSON, answers 204 with an empty body, and returns encoding/write errors. It accepts the request only to match `handler.Render`. |
 | `render`   | `WriteStream(w, code, contentType, reader)` | Stream arbitrary data (file downloads or SSE) and return the copy error. |
-| `handler`  | `Render` | Response renderer function type used by `HandleT`; custom implementations replace the built-in JSON output. Returned errors are reported through the context ErrorHandler. |
+| `handler`  | `Render` | Response renderer function type (`func(w, r, code, v) error`) used by `HandleT`; it receives the request for format negotiation and custom implementations replace the built-in JSON output. Returned errors are reported through the context ErrorHandler. |
 | `handler`  | `HandleT(handlerFn, binder, renderer)` | Wraps a `HandlerFunc[T, R]` into an `http.HandlerFunc`, binding with `binder` and rendering with `renderer`. |
 | `handler`  | `IsNil(v)` | Reports whether `v` is nil, including typed nils (pointer, slice, map, chan, func, interface). |
 | `handler`  | `WithErrorHandler / ErrorHandlerFrom / DefaultErrorHandler` | Inject and use the internal-error reporter for `HandleT`. |

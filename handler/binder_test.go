@@ -21,8 +21,8 @@ func TestHandleTUsesCustomBinder(t *testing.T) {
 		return nil
 	}
 
-	h := HandleT(func(_ context.Context, r req) (string, error) {
-		return r.Name, nil
+	h := HandleT(func(_ context.Context, r req) (int, string, error) {
+		return 0, r.Name, nil
 	}, binder, nil)
 
 	w := httptest.NewRecorder()
@@ -36,8 +36,8 @@ func TestHandleTUsesCustomBinder(t *testing.T) {
 func TestHandleTNilBinderFallsBackToDefault(t *testing.T) {
 	type req struct{ Name string }
 
-	h := HandleT(func(_ context.Context, r req) (string, error) {
-		return r.Name, nil
+	h := HandleT(func(_ context.Context, r req) (int, string, error) {
+		return 0, r.Name, nil
 	}, nil, nil)
 
 	r := httptest.NewRequest("POST", "/", strings.NewReader(`{"name":"bob"}`))
@@ -54,8 +54,8 @@ func TestHandleTBinderErrorIsBadRequest(t *testing.T) {
 	binder := func(_ *http.Request, _ any) error {
 		return errors.New("bad request body")
 	}
-	h := HandleT(func(_ context.Context, _ struct{}) (struct{}, error) {
-		return struct{}{}, nil
+	h := HandleT(func(_ context.Context, _ struct{}) (int, struct{}, error) {
+		return 0, struct{}{}, nil
 	}, binder, nil)
 
 	w := httptest.NewRecorder()

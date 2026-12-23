@@ -13,20 +13,21 @@ package main
 
 import (
 	"context"
+	"net/http"
 
 	"github.com/rambollwong/rainbowferret/ferret"
 )
 
-func getUser(ctx context.Context, _ struct{}) (UserResp, error) {
-	return UserResp{ID: "42", Name: "alice", Email: "alice@example.com"}, nil
+func getUser(ctx context.Context, _ struct{}) (int, UserResp, error) {
+	return http.StatusOK, UserResp{ID: "42", Name: "alice", Email: "alice@example.com"}, nil
 }
 
-func createUser(ctx context.Context, req CreateUserReq) (UserResp, error) {
-	return UserResp{ID: "42", Name: req.Name, Email: req.Email}, nil
+func createUser(ctx context.Context, req CreateUserReq) (int, UserResp, error) {
+	return http.StatusCreated, UserResp{ID: "42", Name: req.Name, Email: req.Email}, nil
 }
 
-func deleteUser(ctx context.Context, _ struct{}) (*UserResp, error) {
-	return nil, nil // 204 No Content
+func deleteUser(ctx context.Context, _ struct{}) (int, *UserResp, error) {
+	return 0, nil, nil // 204 No Content
 }
 
 // registerRoutes wires the handler functions onto the group using

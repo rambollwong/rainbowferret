@@ -468,8 +468,8 @@ type optionTestRender struct {
 	v    any
 }
 
-func (r *optionTestRender) Render(w http.ResponseWriter, code int, v any) error {
-	r.code, r.v = code, v
+func (rr *optionTestRender) Render(w http.ResponseWriter, _ *http.Request, code int, v any) error {
+	rr.code, rr.v = code, v
 	w.WriteHeader(code)
 	return nil
 }
@@ -488,8 +488,8 @@ func TestGroupOptionBinderAndRender(t *testing.T) {
 	rr := &optionTestRender{}
 	root := NewRootGroup(sm, WithBinder(binder), WithRender(rr.Render))
 
-	GetHandler(root, "/x", func(_ context.Context, r req) (string, error) {
-		return r.Name, nil
+	GetHandler(root, "/x", func(_ context.Context, r req) (int, string, error) {
+		return 0, r.Name, nil
 	})
 
 	w := httptest.NewRecorder()
@@ -519,8 +519,8 @@ func TestSubGroupInheritsBinderAndRender(t *testing.T) {
 	root := NewRootGroup(sm, WithBinder(binder), WithRender(rr.Render))
 	child := root.Group("/child")
 
-	GetHandler(child, "/x", func(_ context.Context, r req) (string, error) {
-		return r.Src, nil
+	GetHandler(child, "/x", func(_ context.Context, r req) (int, string, error) {
+		return 0, r.Src, nil
 	})
 
 	w := httptest.NewRecorder()
@@ -553,11 +553,11 @@ func TestSubGroupOverridesBinder(t *testing.T) {
 	root := NewRootGroup(sm, WithBinder(rootBinder))
 	child := root.Group("/child", WithBinder(childBinder))
 
-	GetHandler(root, "/root", func(_ context.Context, r req) (string, error) {
-		return r.Src, nil
+	GetHandler(root, "/root", func(_ context.Context, r req) (int, string, error) {
+		return 0, r.Src, nil
 	})
-	GetHandler(child, "/x", func(_ context.Context, r req) (string, error) {
-		return r.Src, nil
+	GetHandler(child, "/x", func(_ context.Context, r req) (int, string, error) {
+		return 0, r.Src, nil
 	})
 
 	h := root.Handler()

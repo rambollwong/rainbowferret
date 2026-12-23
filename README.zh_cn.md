@@ -15,7 +15,7 @@ RainbowFerret 是一个轻量级的 Go HTTP 框架，直接构建在 Go 1.22+ �
 
 - **零路由依赖** — 基于标准库 `net/http.ServeMux`，直接使用原生的方法前缀模式
   （`GET /path`、`POST /path`）和路径通配符（`{id}`）。
-- **泛型处理器** — `HandlerFunc[T, R]` 函数接收一个类型化的请求结构体，返回响应
+- **泛型处理器** — `HandlerFunc[T, R]` 函数接收一个类型化的请求结构体，返回状态码、响应
   和错误；框架自动完成 JSON 解码与编码。
 - **中间件链** — `Middleware` 即经典的 `func(http.Handler) http.Handler` 模式。
   通过 `Chain` 组合多个中间件，或按分组/路由单独挂载。
@@ -91,9 +91,9 @@ type CreateReq struct {
     Email string `json:"email"`
 }
 
-ferret.PostHandler(v1, "/users", func(ctx context.Context, req CreateReq) (map[string]string, error) {
+ferret.PostHandler(v1, "/users", func(ctx context.Context, req CreateReq) (int, map[string]string, error) {
     // 请求体自动解码为 CreateReq，响应自动 JSON 编码
-    return map[string]string{"id": "42", "name": req.Name}, nil
+    return 0, map[string]string{"id": "42", "name": req.Name}, nil
 })
 ```
 
@@ -153,18 +153,19 @@ type Middleware func(next http.Handler) http.Handler
 框架整体要求 Go 1.22+：
 
 ```go
-type HandlerFunc[T, R any] func(ctx context.Context, req T) (res R, err error)
+type HandlerFunc[T, R any] func(ctx context.Context, req T) (code int, res R, err error)
 ```
 
 处理器函数封装了 **解码 → 处理 → 编码** 三步流程：框架将请求体解码为 `T`，
-调用处理器，最后将结果以 JSON 写入响应。nil 结果产生 `204 No Content`（通过
-`handler.IsNil` 检测）。
+调用处理器，最后将结果以 JSON 写入响应。返回的 `code` 作为响应状态码；`code`
+为 0 时回退为 `200 OK`，结果为 nil 时回退为 `204 No Content`（通过
+`handler.IsNil` 检测）。处理器返回错误时忽略 `code`。
 
 注册有两种形式：
 
 ```go
 // 包级函数 — 在所有 Go 版本（1.18+）均可用。
-ferret.GetHandler(api, "/users/{id}", getUser)     // func(ctx, struct{}) (UserResp, error)
+ferret.GetHandler(api, "/users/{id}", getUser)     // func(ctx, struct{}) (int, UserResp, error)
 ferret.PostHandler(api, "/users", createUser)
 
 // *Group 上的方法式调用 — 仅 Go 1.27+（使用泛型方法）。
@@ -216,9 +217,9 @@ root := ferret.NewRootGroup(sm, ferret.WithBinder(extbinding.Bind))
 | `binder` | `Validator` | 若绑定结构体实现 `Validate() error`，绑定后自动调用。 |
 | `binder` | `FormDecoder / ParamDecoder` | 让类型自行接管表单或 URL 参数绑定（适用于无法携带 tag 的生成代码）。 |
 | `render` | `WriteJSON / WriteXML / WriteText / WriteNoContent` | 写入常见格式的响应。写函数返回编码/写出错误（`WriteNoContent` 无返回值）。 |
-| `render` | `JSON` | `HandleT` 默认使用的渲染器：写出 JSON，以空响应体回答 204，并返回编码或写出错误。 |
+| `render` | `JSON` | `HandleT` 默认使用的渲染器：写出 JSON，以空响应体回答 204，并返回编码或写出错误。接收请求参数仅为匹配 `handler.Render` 签名。 |
 | `render` | `WriteStream(w, code, contentType, reader)` | 流式输出响应（适用于文件下载或 SSE），并返回拷贝错误。 |
-| `handler` | `Render` | `HandleT` 使用的响应渲染函数类型；自定义实现可替换内置 JSON 输出。返回的错误通过 context 中的 ErrorHandler 上报。 |
+| `handler` | `Render` | `HandleT` 使用的响应渲染函数类型（`func(w, r, code, v) error`）；接收原始请求以便做格式协商，自定义实现可替换内置 JSON 输出。返回的错误通过 context 中的 ErrorHandler 上报。 |
 | `handler` | `HandleT(handlerFn, binder, renderer)` | 将 `HandlerFunc[T, R]` 包装为 `http.HandlerFunc`，用 `binder` 绑定请求、用 `renderer` 渲染响应。 |
 | `handler` | `IsNil(v)` | 判断是否为 nil，包括带类型 nil（指针、slice、map、chan、func、interface）。 |
 | `handler` | `WithErrorHandler / ErrorHandlerFrom / DefaultErrorHandler` | 注入并使用 `HandleT` 的内部错误上报器。 |

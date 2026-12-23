@@ -13,13 +13,15 @@ import (
 
 // JSON renders v as JSON with the given HTTP status code and answers a 204
 // status with an empty body via WriteNoContent. It is the default
-// handler.Render used by HandleT. It returns the encoding or write error; an
+// handler.Render used by HandleT. The request r is unused; it exists to match
+// the handler.Render signature. It returns the encoding or write error; an
 // encoding failure still writes a 500 response first.
 //
 // JSON 以给定的 HTTP 状态码将 v 渲染为 JSON，并在状态码为 204 时用
 // WriteNoContent 写出空响应体。它是 HandleT 默认使用的 handler.Render。
-// 它返回编码或写出错误；编码失败时会先写出 500 响应。
-func JSON(w http.ResponseWriter, code int, v any) error {
+// 请求参数 r 未使用，仅为匹配 handler.Render 签名。它返回编码或写出错误；
+// 编码失败时会先写出 500 响应。
+func JSON(w http.ResponseWriter, _ *http.Request, code int, v any) error {
 	if code == http.StatusNoContent {
 		WriteNoContent(w)
 		return nil

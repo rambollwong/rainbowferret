@@ -133,7 +133,7 @@ func TestWriteXMLEncodeError(t *testing.T) {
 
 func TestJSON(t *testing.T) {
 	w := httptest.NewRecorder()
-	if err := JSON(w, http.StatusCreated, map[string]string{"ok": "yes"}); err != nil {
+	if err := JSON(w, httptest.NewRequest(http.MethodGet, "/", nil), http.StatusCreated, map[string]string{"ok": "yes"}); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
@@ -150,7 +150,7 @@ func TestJSON(t *testing.T) {
 
 func TestJSONNoContent(t *testing.T) {
 	w := httptest.NewRecorder()
-	if err := JSON(w, http.StatusNoContent, nil); err != nil {
+	if err := JSON(w, httptest.NewRequest(http.MethodGet, "/", nil), http.StatusNoContent, nil); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
@@ -164,7 +164,7 @@ func TestJSONNoContent(t *testing.T) {
 
 func TestJSONEncodeError(t *testing.T) {
 	w := httptest.NewRecorder()
-	if err := JSON(w, http.StatusOK, make(chan int)); err == nil {
+	if err := JSON(w, httptest.NewRequest(http.MethodGet, "/", nil), http.StatusOK, make(chan int)); err == nil {
 		t.Fatal("expected encode error")
 	}
 	if w.Code != http.StatusInternalServerError {

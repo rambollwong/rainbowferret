@@ -11,23 +11,24 @@ package main
 
 import (
 	"context"
+	"net/http"
 
 	"github.com/rambollwong/rainbowferret/ferret"
 )
 
-func getUser(ctx context.Context, _ struct{}) (UserResp, error) {
-	return UserResp{ID: "42", Name: "alice", Email: "alice@example.com"}, nil
+func getUser(ctx context.Context, _ struct{}) (int, UserResp, error) {
+	return http.StatusOK, UserResp{ID: "42", Name: "alice", Email: "alice@example.com"}, nil
 }
 
-func createUser(ctx context.Context, req CreateUserReq) (UserResp, error) {
-	return UserResp{ID: "42", Name: req.Name, Email: req.Email}, nil
+func createUser(ctx context.Context, req CreateUserReq) (int, UserResp, error) {
+	return http.StatusCreated, UserResp{ID: "42", Name: req.Name, Email: req.Email}, nil
 }
 
-func deleteUser(ctx context.Context, _ struct{}) (*UserResp, error) {
-	// Returning a nil response produces 204 No Content.
+func deleteUser(ctx context.Context, _ struct{}) (int, *UserResp, error) {
+	// Returning a nil response with a zero code produces 204 No Content.
 	//
-	// 返回 nil 响应产生 204 No Content。
-	return nil, nil
+	// 返回 nil 响应且 code 为 0 时产生 204 No Content。
+	return 0, nil, nil
 }
 
 // registerRoutes wires the handlers onto the group using method-style calls.

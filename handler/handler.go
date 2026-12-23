@@ -8,17 +8,12 @@ package handler
 import "context"
 
 // HandlerFunc is the function type for generic request/response handlers with
-// separate request (T) and response (R) type parameters.
+// separate request (T) and response (R) type parameters. It returns the HTTP
+// status code to write, the response value and an error. A zero code falls
+// back to the default status: 204 No Content when the response is nil,
+// otherwise 200 OK.
 //
 // HandlerFunc 是泛型请求/响应处理器函数类型，请求（T）与响应（R）类型参数分离。
-type HandlerFunc[T, R any] func(ctx context.Context, req T) (res R, err error)
-
-// SuccessStatuser is implemented by response types that want to control the
-// success HTTP status code written by HandleT. When the response implements
-// it, its return value replaces the default 200 OK (e.g. 201 Created).
-//
-// SuccessStatuser 由希望控制 HandleT 写出的成功状态码的响应类型实现。
-// 当响应实现该接口时，其返回值替代默认的 200 OK（如 201 Created）。
-type SuccessStatuser interface {
-	SuccessStatus() int
-}
+// 它返回要写出的 HTTP 状态码、响应值与错误。code 为 0 时回退默认状态码：
+// 响应为 nil 时为 204 No Content，否则为 200 OK。
+type HandlerFunc[T, R any] func(ctx context.Context, req T) (code int, res R, err error)
